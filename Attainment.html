@@ -526,7 +526,7 @@ function App() {
           if (!res) return;
           const key = `${res}|${d.date}|${shiftId}`;
           if (!actualsMap[key]) {
-            actualsMap[key] = { qty:0, hrs:0, earned:0, sku:"", notes:"", downtime:0, bu };
+            actualsMap[key] = { qty:0, hrs:0, earned:0, sku:"", notes:"", reportNotes:[], downtime:0, lineDown:false, lineDownReason:"", bu };
           }
           actualsMap[key].qty    += Number(w.qty    || 0);
           actualsMap[key].hrs    += Number(w.hrs    || 0);
@@ -547,11 +547,21 @@ function App() {
           if (!ld.resource || !ld.reason || ld.reason === "Not Scheduled") continue;
           const ldKey = `${ld.resource}|${d.date}|${shiftId}`;
           if (!actualsMap[ldKey]) {
-            actualsMap[ldKey] = { qty:0, hrs:0, earned:0, sku:"", notes:"", downtime:0, lineDown:false, lineDownReason:"", bu };
+            actualsMap[ldKey] = { qty:0, hrs:0, earned:0, sku:"", notes:"", reportNotes:[], downtime:0, lineDown:false, lineDownReason:"", bu };
           }
           actualsMap[ldKey].lineDown = true;
           actualsMap[ldKey].lineDownReason = actualsMap[ldKey].lineDownReason || ld.reason;
           // Note: duration NOT added to downtime — linesDown duration is tracked separately
+        }
+
+        // Collect report-level notes (added in ShiftReport app) — attach to all resources in this shift
+        if (d.reportNotes && d.reportNotes.length > 0) {
+          const rNoteTexts = d.reportNotes.map(n => `[${n.by||"?"}] ${n.text}`);
+          Object.keys(actualsMap).forEach(k => {
+            if (k.endsWith(`|${d.date}|${shiftId}`)) {
+              actualsMap[k].reportNotes = [...(actualsMap[k].reportNotes||[]), ...rNoteTexts];
+            }
+          });
         }
       });
 
@@ -888,7 +898,16 @@ function App() {
                             <span className="sku-text">{a.sku||""}</span>
                           </div>
                           {/* Notes — hidden on mobile */}
-                          <div className="cell left hide-mobile"><span className="notes-text">{a.notes||""}</span></div>
+                          <div className="cell left hide-mobile">
+                            {a.notes && <span className="notes-text">{a.notes}</span>}
+                            {(a.reportNotes||[]).map((n,i) => (
+                              <span key={i} className="notes-text" style={{
+                                display:"block", marginTop: (a.notes&&i===0)||(i>0) ? 3 : 0,
+                                color:"#475569", borderLeft:"2px solid #94a3b8", paddingLeft:5
+                              }}>{n}</span>
+                            ))}
+                            {!a.notes && !(a.reportNotes||[]).length && ""}
+                          </div>
                           {/* Downtime — hidden on mobile */}
                           <div className="cell hide-mobile" style={{textAlign:"center"}}>
                             {(a.downtime||0) > 0
