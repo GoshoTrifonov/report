@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Downtime Report — SMI Production Hub</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.10/dayjs.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #f1f5f9; --surface: #ffffff; --surface2: #f8fafc;
+  --border: #e2e8f0; --border2: #cbd5e1;
+  --text: #0f172a; --muted: #64748b; --dim: #94a3b8;
+  --accent: #2563eb; --accent-dim: rgba(37,99,235,0.1);
+  --red: #dc2626; --red-bg: rgba(220,38,38,0.08);
+  --amber: #b45309; --amber-bg: rgba(217,119,6,0.08);
+  --green: #16a34a; --green-bg: rgba(22,163,74,0.08);
+  --mono: 'JetBrains Mono', monospace; --sans: 'Inter', sans-serif;
+}
+body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; }
+
+.header {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 0 20px; height: 52px; display: flex; align-items: center;
+  justify-content: space-between; position: sticky; top: 0; z-index: 100; gap: 12px;
+}
+.hub-link { display: flex; align-items: center; gap: 8px; text-decoration: none; flex-shrink: 0; }
+.app-title { font-size: 16px; font-weight: 600; }
+.app-sub   { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+.controls {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.ctrl-label { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.ctrl-input {
+  background: var(--surface2); border: 1px solid var(--border2); color: var(--text);
+  font-size: 12px; padding: 6px 10px; border-radius: 6px; font-family: var(--sans);
+  outline: none; min-width: 160px;
+}
+.ctrl-input:focus { border-color: var(--accent); }
+.run-btn {
+  background: var(--accent); color: #fff; border: none;
+  font-size: 12px; font-weight: 600; padding: 6px 16px; border-radius: 6px;
+  cursor: pointer; font-family: var(--sans); white-space: nowrap;
+}
+.run-btn:hover { background: #1d4ed8; }
+.run-btn:disabled { background: var(--dim); cursor: not-allowed; }
+
+.main { padding: 20px; max-width: 1200px; }
+
+/* Summary cards */
+.summary-row { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+.scard {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px 18px; min-width: 140px;
+}
+.scard .slabel { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
+.scard .sval   { font-size: 22px; font-weight: 700; font-family: var(--mono); }
+.scard .sval.red    { color: var(--red); }
+.scard .sval.amber  { color: var(--amber); }
+.scard .sval.green  { color: var(--green); }
+.scard .ssub   { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* Timeline */
+.section-title {
+  font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.08em; margin-bottom: 10px; margin-top: 20px;
+}
+
+.timeline { display: flex; flex-direction: column; gap: 2px; }
+.trow {
+  display: grid;
+  grid-template-columns: 100px 36px 110px 90px 80px 1fr;
+  gap: 6px; align-items: start;
+  padding: 6px 12px; border-radius: 6px;
+  font-size: 12px;
+}
+.trow.header-row {
+  font-size: 10px; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+  background: #e8edf5; border-radius: 6px; padding: 6px 12px;
+  position: sticky; top: 52px; z-index: 10;
+}
+.trow.explicit-down { background: rgba(220,38,38,0.07); border-left: 3px solid var(--red); }
+.trow.inferred-down { background: rgba(217,119,6,0.07); border-left: 3px solid #f59e0b; }
+.trow.running       { background: var(--surface); border-left: 3px solid transparent; }
+.trow.no-data       { background: var(--surface2); border-left: 3px solid transparent; opacity: 0.6; }
+
+.badge {
+  display: inline-flex; align-items: center; padding: 2px 7px;
+  border-radius: 4px; font-size: 10px; font-weight: 700; white-space: nowrap;
+}
+.badge.down-explicit { background: var(--red-bg); color: var(--red); border: 1px solid rgba(220,38,38,0.25); }
+.badge.down-inferred { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(217,119,6,0.25); }
+.badge.running       { background: var(--green-bg); color: var(--green); border: 1px solid rgba(22,163,74,0.25); }
+.badge.no-data       { background: #f1f5f9; color: var(--dim); border: 1px solid var(--border); }
+
+/* Reason chips */
+.reason-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 600;
+  background: rgba(220,38,38,0.1); color: var(--red);
+}
+
+.gap-banner {
+  grid-column: 1 / -1;
+  background: rgba(217,119,6,0.12); border: 1px dashed #f59e0b;
+  border-radius: 4px; padding: 4px 10px; font-size: 11px; color: var(--amber);
+  font-weight: 600; margin-top: 2px;
+}
+
+/* Week separator */
+.week-sep {
+  font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.08em; padding: 10px 12px 4px; border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+.week-sep:first-child { border-top: none; margin-top: 0; }
+
+/* Totals by reason */
+.reason-table { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 20px; }
+.reason-table table { width: 100%; border-collapse: collapse; }
+.reason-table th { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 14px; text-align: left; background: #f1f5f9; border-bottom: 1px solid var(--border); }
+.reason-table td { font-size: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.reason-table tr:last-child td { border-bottom: none; }
+.reason-table .bar-cell { width: 200px; }
+.bar-track { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
+.bar-fill  { height: 100%; border-radius: 4px; background: var(--red); transition: width 0.3s; }
+
+.state-msg { padding: 60px; text-align: center; color: var(--muted); font-size: 14px; }
+.state-msg .big { font-size: 32px; margin-bottom: 10px; }
+
+.mono { font-family: var(--mono); }
+
+/* Southmedic logo */
+.logo-img { height: 26px; width: auto; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyB3UgrV8_kxQDJvyMbwZ_QXVLjsgt0yilQ",
+  authDomain: "smi-production-report.firebaseapp.com",
+  projectId: "smi-production-report",
+  storageBucket: "smi-production-report.firebasestorage.app",
+  messagingSenderId: "934983410817",
+  appId: "1:934983410817:web:77a10c77b6ee36c9ded980"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+// Southmedic logo base64 (same as other apps)
+const LOGO_B64 = "data:image/png;base64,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";
+</script>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+const SHIFT_HRS = 8; // assumed hours per shift when not explicitly logged
+
+// Normalize reason to a category
+function categorizeReason(reason) {
+  if (!reason) return "Unknown";
+  const r = reason.toLowerCase();
+  if (r.includes("tool")) return "Tooling";
+  if (r.includes("maint")) return "Maintenance";
+  if (r.includes("machin")) return "Machinery";
+  if (r.includes("material")) return "Material";
+  if (r.includes("not scheduled")) return "Not Scheduled";
+  return reason; // keep as-is
+}
+
+function fmtHrs(h) {
+  if (!h) return "—";
+  const days = Math.floor(h / 24);
+  const rem  = (h % 24).toFixed(1);
+  if (days > 0) return `${days}d ${rem}h`;
+  return `${h.toFixed(1)}h`;
+}
+
+function ShiftBadge({ shift }) {
+  const colors = { 1:"#4338ca", 2:"#b45309", 3:"#6d28d9" };
+  const labels = { 1:"S1", 2:"S2", 3:"S3" };
+  return (
+    <span style={{
+      display:"inline-flex", alignItems:"center", justifyContent:"center",
+      width:24, height:18, borderRadius:4, fontSize:10, fontWeight:700,
+      fontFamily:"var(--mono)", background:`${colors[shift]}18`, color:colors[shift]
+    }}>{labels[shift]||shift}</span>
+  );
+}
+
+function App() {
+  const [resourceInput, setResourceInput] = useState("39");
+  const [loading, setLoading]     = useState(false);
+  const [result,  setResult]      = useState(null);
+  const [error,   setError]       = useState(null);
+  const [allResources, setAllResources] = useState([]);
+  const inputRef = useRef(null);
+
+  // Load known resources from recent shift_reports for autocomplete
+  useEffect(() => {
+    db.collection("shift_reports").limit(200).get().then(snap => {
+      const rset = new Set();
+      snap.forEach(doc => {
+        const d = doc.data();
+        (d.wos||[]).forEach(w => { if (w.resource) rset.add(w.resource); });
+        (d.linesDown||[]).forEach(ld => { if (ld.resource) rset.add(ld.resource); });
+      });
+      setAllResources([...rset].sort());
+    }).catch(() => {});
+  }, []);
+
+  const runReport = useCallback(async () => {
+    const resource = resourceInput.trim();
+    if (!resource) return;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      // Fetch ALL shift_reports (up to 62 days = ~186 shifts, well under Firestore limits)
+      const snap = await db.collection("shift_reports").get();
+
+      // Build per-shift data for this resource
+      // Key: "YYYY-MM-DD|shiftId"
+      const shiftMap = {};
+
+      snap.forEach(doc => {
+        const d = doc.data();
+        if (!d.date || !d.shiftId) return;
+        const key = `${d.date}|${d.shiftId}`;
+
+        if (!shiftMap[key]) {
+          shiftMap[key] = {
+            date: d.date, shiftId: Number(d.shiftId),
+            qty: 0, hrs: 0, earned: 0,
+            explicitDowntime: 0,       // from wos[].downtimeDuration
+            explicitReasons: {},       // reason → hours
+            lineDown: false,
+            lineDownReason: null,
+            lineDownDuration: 0,       // from linesDown[].duration
+            notes: [],
+          };
+        }
+        const s = shiftMap[key];
+
+        // WO-level data
+        (d.wos||[]).filter(w => w.resource === resource).forEach(w => {
+          s.qty    += Number(w.qty    || 0);
+          s.hrs    += Number(w.hrs    || 0);
+          s.earned += Number(w.earned || 0);
+          if (w.downtimeReason && Number(w.downtimeDuration) > 0) {
+            const cat = categorizeReason(w.downtimeReason);
+            s.explicitDowntime += Number(w.downtimeDuration);
+            s.explicitReasons[cat] = (s.explicitReasons[cat] || 0) + Number(w.downtimeDuration);
+          }
+          if (w.notes) s.notes.push(w.notes);
+        });
+
+        // Line-down entries
+        (d.linesDown||[]).filter(ld => ld.resource === resource && ld.reason !== "Not Scheduled").forEach(ld => {
+          s.lineDown = true;
+          s.lineDownReason = s.lineDownReason || ld.reason;
+          s.lineDownDuration += Number(ld.duration || 0);
+          if (ld.reason) {
+            const cat = categorizeReason(ld.reason);
+            s.explicitReasons[cat] = (s.explicitReasons[cat] || 0) + Number(ld.duration || SHIFT_HRS);
+          }
+        });
+
+        // Report-level notes
+        (d.reportNotes||[]).forEach(n => s.notes.push(`[${n.by||"?"}] ${n.text}`));
+      });
+
+      if (Object.keys(shiftMap).length === 0) {
+        setError(`No shift data found for resource "${resource}". Check the name matches exactly.`);
+        setLoading(false);
+        return;
+      }
+
+      // Sort all shifts chronologically
+      const shifts = Object.values(shiftMap).sort((a, b) => {
+        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+        return a.shiftId - b.shiftId;
+      });
+
+      // Keep only last 62 days of data
+      const cutoff = dayjs().subtract(62, "day").format("YYYY-MM-DD");
+      const recent = shifts.filter(s => s.date >= cutoff);
+
+      // --- INFER GAPS ---
+      // A "gap" = consecutive shifts with qty=0 AND hrs=0 AND no explicit downtime logged
+      // We mark it inferred-tooling if the gap is bounded (before or after) by an explicit tooling event
+      // Step 1: tag each shift
+      const TOOLING_CATS = ["Tooling"];
+      function hasExplicitTooling(s) {
+        return Object.keys(s.explicitReasons).some(r => TOOLING_CATS.includes(r));
+      }
+      function isRunning(s) {
+        return s.qty > 0 || s.hrs > 0;
+      }
+      function isExplicitDown(s) {
+        return s.lineDown || s.explicitDowntime > 0;
+      }
+      function isEmpty(s) {
+        return !isRunning(s) && !isExplicitDown(s);
+      }
+
+      // Find all gap sequences (empty shifts)
+      let i = 0;
+      while (i < recent.length) {
+        if (isEmpty(recent[i])) {
+          // Find extent of gap
+          let j = i;
+          while (j < recent.length && isEmpty(recent[j])) j++;
+          // Gap is [i..j-1]
+          // Check if bounded by tooling
+          const before = recent.slice(0, i).reverse().find(s => !isEmpty(s));
+          const after  = recent.slice(j).find(s => !isEmpty(s));
+          const adjacentTooling =
+            (before && hasExplicitTooling(before)) ||
+            (after  && hasExplicitTooling(after));
+
+          for (let k = i; k < j; k++) {
+            recent[k]._gapInferred = adjacentTooling;
+          }
+          i = j;
+        } else {
+          i++;
+        }
+      }
+
+      // --- TOTALS ---
+      const reasonTotals = {}; // category → hours
+
+      recent.forEach(s => {
+        // Explicit downtime from wos[] and linesDown[]
+        Object.entries(s.explicitReasons).forEach(([cat, hrs]) => {
+          reasonTotals[cat] = (reasonTotals[cat] || 0) + hrs;
+        });
+        // Inferred tooling gaps — count as SHIFT_HRS each
+        if (s._gapInferred) {
+          reasonTotals["Tooling (inferred)"] = (reasonTotals["Tooling (inferred)"] || 0) + SHIFT_HRS;
+        }
+      });
+
+      const totalDownHrs = Object.entries(reasonTotals)
+        .filter(([cat]) => cat !== "Not Scheduled")
+        .reduce((s, [, h]) => s + h, 0);
+
+      const toolingHrs = (reasonTotals["Tooling"] || 0) + (reasonTotals["Tooling (inferred)"] || 0);
+      const totalShifts = recent.length;
+      const runningShifts = recent.filter(isRunning).length;
+
+      setResult({ shifts: recent, reasonTotals, totalDownHrs, toolingHrs, totalShifts, runningShifts, resource });
+    } catch (e) {
+      setError("Error loading data: " + e.message);
+    }
+    setLoading(false);
+  }, [resourceInput]);
+
+  // Auto-run on enter
+  const onKey = e => { if (e.key === "Enter") runReport(); };
+
+  const r = result;
+
+  // Group shifts by week for display
+  function weekLabel(date) {
+    const d = dayjs(date);
+    return `Wk ${d.isoWeek()} · ${d.isoWeekday(1).format("MMM D")} – ${d.isoWeekday(7).format("MMM D, YYYY")}`;
+  }
+
+  return (
+    <>
+      {/* Header */}
+      <div className="header">
+        <div style={{display:"flex", alignItems:"center", gap:12}}>
+          <a href="hub.html" className="hub-link">
+            <img src={LOGO_B64} alt="Southmedic" className="logo-img"/>
+            <div style={{display:"flex",flexDirection:"column",lineHeight:1.1}}>
+              <span style={{fontSize:8,color:"var(--muted)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Production Hub</span>
+            </div>
+          </a>
+          <div>
+            <div className="app-title">Downtime Report</div>
+            <div className="app-sub">62-day downtime analysis by resource</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="controls">
+        <span className="ctrl-label">Resource</span>
+        <div style={{position:"relative"}}>
+          <input
+            ref={inputRef}
+            className="ctrl-input"
+            value={resourceInput}
+            onChange={e => setResourceInput(e.target.value)}
+            onKeyDown={onKey}
+            placeholder="e.g. 39, Multivac 2…"
+            list="resource-list"
+            style={{minWidth:200}}
+          />
+          <datalist id="resource-list">
+            {allResources.map(r => <option key={r} value={r}/>)}
+          </datalist>
+        </div>
+        <button className="run-btn" onClick={runReport} disabled={loading || !resourceInput.trim()}>
+          {loading ? "Loading…" : "Run Report"}
+        </button>
+        {r && (
+          <span style={{fontSize:11, color:"var(--muted)", marginLeft:8}}>
+            Showing last 62 days · {r.totalShifts} shifts found
+          </span>
+        )}
+      </div>
+
+      <div className="main">
+        {!r && !loading && !error && (
+          <div className="state-msg">
+            <div className="big">🔍</div>
+            Enter a resource name and click Run Report
+          </div>
+        )}
+        {loading && (
+          <div className="state-msg">
+            <div className="big">⏳</div>
+            Loading shift data…
+          </div>
+        )}
+        {error && (
+          <div className="state-msg" style={{color:"var(--red)"}}>
+            <div className="big">⚠️</div>
+            {error}
+          </div>
+        )}
+
+        {r && (<>
+          {/* Summary cards */}
+          <div className="summary-row">
+            <div className="scard">
+              <div className="slabel">Total Downtime</div>
+              <div className="sval red">{fmtHrs(r.totalDownHrs)}</div>
+              <div className="ssub">all reasons combined</div>
+            </div>
+            <div className="scard">
+              <div className="slabel">Tooling Downtime</div>
+              <div className="sval amber">{fmtHrs(r.toolingHrs)}</div>
+              <div className="ssub">explicit + inferred gaps</div>
+            </div>
+            <div className="scard">
+              <div className="slabel">Shifts Running</div>
+              <div className="sval green">{r.runningShifts}</div>
+              <div className="ssub">of {r.totalShifts} total shifts</div>
+            </div>
+            <div className="scard">
+              <div className="slabel">Shifts Down / Gap</div>
+              <div className="sval red">
+                {r.shifts.filter(s => s.lineDown || s.explicitDowntime > 0 || s._gapInferred).length}
+              </div>
+              <div className="ssub">explicit + inferred</div>
+            </div>
+          </div>
+
+          {/* Reason breakdown table */}
+          {Object.keys(r.reasonTotals).filter(c => c !== "Not Scheduled").length > 0 && (<>
+            <div className="section-title">Downtime by Reason</div>
+            <div className="reason-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Reason</th>
+                    <th>Hours</th>
+                    <th className="bar-cell">Share</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(r.reasonTotals)
+                    .filter(([cat]) => cat !== "Not Scheduled")
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([cat, hrs]) => {
+                      const pct = r.totalDownHrs > 0 ? hrs / r.totalDownHrs * 100 : 0;
+                      const isInferred = cat.includes("inferred");
+                      return (
+                        <tr key={cat}>
+                          <td>
+                            <span style={{
+                              fontWeight:600, color: isInferred ? "var(--amber)" : "var(--text)"
+                            }}>{cat}</span>
+                            {isInferred && <span style={{fontSize:10,color:"var(--muted)",marginLeft:6}}>zero-qty gaps adjacent to tooling events</span>}
+                          </td>
+                          <td><span className="mono" style={{fontWeight:700, color: isInferred ? "var(--amber)" : "var(--red)"}}>{fmtHrs(hrs)}</span></td>
+                          <td className="bar-cell">
+                            <div style={{display:"flex",alignItems:"center",gap:6}}>
+                              <div className="bar-track" style={{flex:1}}>
+                                <div className="bar-fill" style={{width:`${pct}%`, background: isInferred ? "#f59e0b" : "var(--red)"}}/>
+                              </div>
+                              <span style={{fontSize:11,fontFamily:"var(--mono)",color:"var(--muted)",minWidth:36}}>{pct.toFixed(0)}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  }
+                </tbody>
+              </table>
+            </div>
+          </>)}
+
+          {/* Timeline */}
+          <div className="section-title">Shift-by-Shift Timeline</div>
+          <div style={{background:"var(--surface)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden"}}>
+            {/* Legend */}
+            <div style={{padding:"8px 14px", background:"#f8fafc", borderBottom:"1px solid var(--border)", display:"flex", gap:16, flexWrap:"wrap"}}>
+              <span style={{fontSize:11,color:"var(--muted)"}}>Legend:</span>
+              <span className="badge down-explicit">🔴 Explicit downtime</span>
+              <span className="badge down-inferred">🟡 Inferred gap (tooling)</span>
+              <span className="badge running">🟢 Running</span>
+              <span className="badge no-data">— No data</span>
+            </div>
+
+            <div className="timeline" style={{padding:"4px 0"}}>
+              {/* Column headers */}
+              <div className="trow header-row">
+                <span>Date</span>
+                <span>Shift</span>
+                <span>Status</span>
+                <span style={{textAlign:"right"}}>Qty / Hrs</span>
+                <span style={{textAlign:"right"}}>Downtime</span>
+                <span>Reason / Notes</span>
+              </div>
+
+              {(() => {
+                const rows = [];
+                let lastWeek = null;
+                r.shifts.forEach((s, idx) => {
+                  const wk = dayjs(s.date).isoWeek() + "-" + dayjs(s.date).isoWeekYear();
+                  if (wk !== lastWeek) {
+                    lastWeek = wk;
+                    rows.push(
+                      <div key={`wk-${wk}`} className="week-sep">{weekLabel(s.date)}</div>
+                    );
+                  }
+
+                  const running   = (s.qty > 0 || s.hrs > 0) && !s.lineDown;
+                  const explDown  = s.lineDown || s.explicitDowntime > 0;
+                  const inferred  = !running && !explDown && s._gapInferred;
+                  const noData    = !running && !explDown && !inferred;
+
+                  const rowClass  = explDown ? "explicit-down" : inferred ? "inferred-down" : running ? "running" : "no-data";
+
+                  const dtHrs = s.explicitDowntime + s.lineDownDuration;
+                  const topReasons = Object.entries(s.explicitReasons).sort((a,b)=>b[1]-a[1]);
+
+                  rows.push(
+                    <div key={`${s.date}-${s.shiftId}`} className={`trow ${rowClass}`}>
+                      {/* Date */}
+                      <span style={{fontFamily:"var(--mono)",fontSize:11,color: s.shiftId===1?"var(--text)":"var(--muted)"}}>
+                        {s.shiftId === 1 ? dayjs(s.date).format("ddd MMM D") : ""}
+                      </span>
+                      {/* Shift */}
+                      <ShiftBadge shift={s.shiftId}/>
+                      {/* Status badge */}
+                      <span>
+                        {explDown  && <span className="badge down-explicit">🔴 Down</span>}
+                        {inferred  && <span className="badge down-inferred">🟡 Gap</span>}
+                        {running   && <span className="badge running">🟢 Running</span>}
+                        {noData    && <span className="badge no-data">—</span>}
+                      </span>
+                      {/* Qty / Hrs */}
+                      <span style={{textAlign:"right",fontFamily:"var(--mono)",fontSize:11}}>
+                        {running ? `${s.qty.toLocaleString()} / ${s.hrs.toFixed(1)}h` : <span style={{color:"var(--dim)"}}>—</span>}
+                      </span>
+                      {/* Downtime hrs */}
+                      <span style={{textAlign:"right",fontFamily:"var(--mono)",fontSize:11,fontWeight:600}}>
+                        {explDown && dtHrs > 0
+                          ? <span style={{color:"var(--red)"}}>{fmtHrs(dtHrs)}</span>
+                          : inferred
+                          ? <span style={{color:"var(--amber)"}}>~{SHIFT_HRS}h</span>
+                          : <span style={{color:"var(--dim)"}}>—</span>
+                        }
+                      </span>
+                      {/* Reason / Notes */}
+                      <span style={{display:"flex",flexWrap:"wrap",gap:4,alignItems:"center"}}>
+                        {s.lineDownReason && (
+                          <span className="reason-chip">🔴 {s.lineDownReason}</span>
+                        )}
+                        {topReasons.filter(([cat]) => cat !== "Not Scheduled").map(([cat, hrs]) => (
+                          <span key={cat} className="reason-chip">
+                            {cat} {hrs > 0 ? `· ${fmtHrs(hrs)}` : ""}
+                          </span>
+                        ))}
+                        {inferred && (
+                          <span style={{fontSize:10,color:"var(--amber)",fontStyle:"italic"}}>adjacent to tooling event</span>
+                        )}
+                        {s.notes.slice(0,2).map((n,i) => (
+                          <span key={i} style={{fontSize:10,color:"var(--muted)",display:"block",width:"100%",marginTop:2}}>💬 {n}</span>
+                        ))}
+                      </span>
+                    </div>
+                  );
+                });
+                return rows;
+              })()}
+            </div>
+          </div>
+
+          {/* Footer note */}
+          <div style={{marginTop:16,fontSize:11,color:"var(--muted)",lineHeight:1.6}}>
+            <strong>How inferred gaps work:</strong> A shift with zero qty and zero hours that is not explicitly marked down is counted as a Tooling gap only if the same continuous gap contains or is immediately adjacent to a shift explicitly tagged with a Tooling reason. Weekend shifts and isolated empty shifts are shown as "No data" and not counted as downtime.
+          </div>
+        </>)}
+      </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
