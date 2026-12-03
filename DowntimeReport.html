@@ -252,10 +252,6 @@ function categorizeReason(reason) {
 
 function fmtHrs(h) {
   if (!h) return "—";
-  const days = Math.floor(h / 24);
-  const rem  = (h % 24).toFixed(1);
-  if (days > 0 && Number(rem) > 0) return `${days}d ${rem}h`;
-  if (days > 0) return `${days}d`;
   return `${h.toFixed(1)}h`;
 }
 
