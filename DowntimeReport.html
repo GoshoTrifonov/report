@@ -10,6 +10,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.10/dayjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.10/plugin/isoWeek.min.js"></script>
+<script>dayjs.extend(window.dayjs_plugin_isoWeek);</script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -220,8 +222,8 @@ function App() {
     }).catch(e => console.warn('autocomplete load failed', e));
   }, []);
 
-  const runReport = useCallback(async () => {
-    const resource = resourceInput.trim();
+  const runReport = useCallback(async (overrideResource) => {
+    const resource = (overrideResource || resourceInput).trim();
     if (!resource) return;
     setLoading(true);
     setError(null);
@@ -237,6 +239,12 @@ function App() {
       snap.forEach(doc => {
         const d = doc.data();
         if (!d.date || !d.shiftId) return;
+
+        // Check if this doc has any data for our resource before creating a shiftMap entry
+        const matchingWOs    = (d.wos||[]).filter(w => w.resource === resource);
+        const matchingLDs    = (d.linesDown||[]).filter(ld => ld.resource === resource && ld.reason !== "Not Scheduled");
+        if (matchingWOs.length === 0 && matchingLDs.length === 0) return;
+
         const key = `${d.date}|${d.shiftId}`;
 
         if (!shiftMap[key]) {
@@ -254,7 +262,7 @@ function App() {
         const s = shiftMap[key];
 
         // WO-level data
-        (d.wos||[]).filter(w => w.resource === resource).forEach(w => {
+        matchingWOs.forEach(w => {
           s.qty    += Number(w.qty    || 0);
           s.hrs    += Number(w.hrs    || 0);
           s.earned += Number(w.earned || 0);
@@ -267,7 +275,7 @@ function App() {
         });
 
         // Line-down entries
-        (d.linesDown||[]).filter(ld => ld.resource === resource && ld.reason !== "Not Scheduled").forEach(ld => {
+        matchingLDs.forEach(ld => {
           s.lineDown = true;
           s.lineDownReason = s.lineDownReason || ld.reason;
           s.lineDownDuration += Number(ld.duration || 0);
@@ -449,7 +457,7 @@ function App() {
               .filter(r => !browseSearch || r.toLowerCase().includes(browseSearch.toLowerCase()))
               .map(r => (
                 <button key={r}
-                  onClick={() => { setResourceInput(r); setShowBrowse(false); setTimeout(runReport, 50); }}
+                  onClick={() => { setResourceInput(r); setShowBrowse(false); runReport(r); }}
                   style={{
                     background: r === resourceInput ? "var(--accent)" : "var(--surface2)",
                     color: r === resourceInput ? "#fff" : "var(--text)",
