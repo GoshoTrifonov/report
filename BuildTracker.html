@@ -4291,11 +4291,7 @@ function ShiftReportModal({ allRows, overrides = {}, selectedLeader, lineDown = 
                       return (
                         <button key={s.id} onClick={() => {
                           setReportShiftId(s.id);
-                          if (s.id === 1) {
-                            setReportDate(sd);
-                          } else {
-                            setReportDate(today);
-                          }
+                          if (s.id === 1) { setReportDate(sd); } else { setReportDate(today); }
                         }}
                           className={`px-2 py-1.5 rounded-md border-2 text-left ${isActive ? "bg-emerald-600 border-emerald-700 text-white" : "bg-white border-stone-200 hover:border-emerald-400"}`}>
                           <div className="text-[11px] font-bold">{s.label}{s.id === nowShiftId && <span className="ml-1 text-[9px] font-semibold uppercase tracking-wider opacity-80">NOW</span>}</div>
