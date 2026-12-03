@@ -27,19 +27,34 @@
 }
 body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; }
 
+/* ── Header (matches BuildTracker / ShiftReport style) ── */
 .header {
-  background: var(--surface); border-bottom: 1px solid var(--border);
-  padding: 0 20px; height: 52px; display: flex; align-items: center;
+  background: #1e293b; border-bottom: 1px solid #334155;
+  padding: 0 20px; height: 56px; display: flex; align-items: center;
   justify-content: space-between; position: sticky; top: 0; z-index: 100; gap: 12px;
 }
-.hub-link { display: flex; align-items: center; gap: 8px; text-decoration: none; flex-shrink: 0; }
-.app-title { font-size: 16px; font-weight: 600; }
-.app-sub   { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.hub-link {
+  display: flex; align-items: center; gap: 10px;
+  text-decoration: none; flex-shrink: 0; color: white;
+}
+.hub-link img { height: 28px; width: auto; }
+.hub-link-text { display: flex; flex-direction: column; line-height: 1.1; }
+.hub-link-name { font-size: 13px; font-weight: 700; color: white; letter-spacing: 0.01em; }
+.hub-link-badge {
+  font-size: 9px; color: #94a3b8; background: #334155;
+  padding: 1px 6px; border-radius: 20px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px;
+  display: inline-block; width: fit-content;
+}
+.app-title-block { display: flex; flex-direction: column; }
+.app-title { font-size: 15px; font-weight: 700; color: white; }
+.app-sub   { font-size: 11px; color: #94a3b8; margin-top: 1px; }
+.header-divider { width: 1px; height: 28px; background: #334155; }
 
 .controls {
   background: var(--surface); border-bottom: 1px solid var(--border);
   padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  position: sticky; top: 52px; z-index: 90;
+  position: sticky; top: 56px; z-index: 90;
 }
 .ctrl-label { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .ctrl-input {
@@ -89,7 +104,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); min-
   font-size: 10px; font-weight: 700; color: var(--muted);
   text-transform: uppercase; letter-spacing: 0.06em;
   background: #e8edf5; border-radius: 6px; padding: 6px 12px;
-  position: sticky; top: 100px; z-index: 10;
+  position: sticky; top: 108px; z-index: 10;
 }
 .trow.explicit-down { background: rgba(220,38,38,0.07); border-left: 3px solid var(--red); }
 .trow.inferred-down { background: rgba(217,119,6,0.07); border-left: 3px solid #f59e0b; }
@@ -110,13 +125,6 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); min-
   display: inline-flex; align-items: center; gap: 3px;
   padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 600;
   background: rgba(220,38,38,0.1); color: var(--red);
-}
-
-.gap-banner {
-  grid-column: 1 / -1;
-  background: rgba(217,119,6,0.12); border: 1px dashed #f59e0b;
-  border-radius: 4px; padding: 4px 10px; font-size: 11px; color: var(--amber);
-  font-weight: 600; margin-top: 2px;
 }
 
 /* Week separator */
@@ -142,8 +150,15 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); min-
 
 .mono { font-family: var(--mono); }
 
-/* Southmedic logo */
-.logo-img { height: 26px; width: auto; }
+/* BU filter pills */
+.bu-pill {
+  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+  border: 1px solid var(--border2); cursor: pointer; white-space: nowrap;
+  background: var(--surface2); color: var(--muted); font-family: var(--sans);
+  transition: all 0.1s;
+}
+.bu-pill:hover { border-color: var(--accent); color: var(--accent); }
+.bu-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -160,15 +175,79 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
-// Southmedic logo base64 (same as other apps)
 const LOGO_B64 = "data:image/png;base64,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";
 </script>
 <script type="text/babel">
 const { useState, useEffect, useRef, useCallback } = React;
 
-const SHIFT_HRS = 8; // assumed hours per shift when not explicitly logged
+const SHIFT_HRS = 8;
 
-// Normalize reason to a category
+// ── BU classification map ──────────────────────────────────────────────────
+// Maps resource names to their BU. Add or adjust as needed.
+const RESOURCE_BU_MAP = {
+  // Verathon
+  "Line 1":"Verathon","Line 2":"Verathon","Line 3":"Verathon",
+  "LoPro S3 HDMI":"Verathon","LoPro S4 HDMI":"Verathon","Lopro HDMI Mix":"Verathon",
+  "Lopro QC Mac 3":"Verathon","Lopro QC Mac 4":"Verathon","Lopro QC Mix":"Verathon",
+  "Lopro QC S3":"Verathon","Lopro QC S4":"Verathon",
+  "Capnoxygen Line":"Verathon","Camera Printing":"Verathon",
+  "CRH":"Verathon","CRH Assy":"Verathon",
+  "Days SV1":"Verathon","Days SV2":"Verathon","Days SV3":"Verathon",
+  "Days SV4":"Verathon","Days SV6":"Verathon","Days SV8":"Verathon","Days SV9":"Verathon",
+  "Afternoons SV1":"Verathon","Afternoons SV2":"Verathon","Afternoons SV3":"Verathon",
+  "Midnights SV1":"Verathon","Midnights SV2":"Verathon",
+  // Molding
+  "Extruder":"Molding","Elastic Tipper":"Molding","Mini Staker":"Molding",
+  "Mold Man":"Molding","Mold Man 2":"Molding",
+  "Multivac":"Molding","Multivac 2":"Molding",
+  "CHS Extruder":"Molding","Thermoformer-OK":"Molding","Thermoformer-OM":"Molding",
+  "Thermoformer-OP":"Molding","ThermoformerDNA":"Molding","ThermoformerMTM":"Molding",
+  "TABLE10P":"Molding",
+  // Tier 1 — Respiratory
+  "14":"Tier 1","16":"Tier 1","17":"Tier 1","18":"Tier 1","19":"Tier 1",
+  "2":"Tier 1","20":"Tier 1","21":"Tier 1","22":"Tier 1","23":"Tier 1",
+  "25":"Tier 1","28":"Tier 1","29":"Tier 1","2A":"Tier 1",
+  "CANICA":"Tier 1","CANICA GAMMA":"Tier 1","CANICA PACK":"Tier 1",
+  "OxyMask Cell":"Tier 1","PERS PACK":"Tier 1",
+  "Pad Printer":"Tier 1","Paper Pack":"Tier 1","Paper Wrap Pack":"Tier 1",
+  "SC Sub Assembly":"Tier 1","Sub Assembly":"Tier 1","Sureshot Assy":"Tier 1",
+  // Tier 1 — Blades
+  "Blade Coat":"Tier 1","Blade Grinder":"Tier 1","Blade Grinder 2":"Tier 1",
+  "Blade Inspect":"Tier 1","Blade Singulate":"Tier 1",
+  "Blue Scalpel":"Tier 1","Orange Scalpel":"Tier 1",
+  "Scalpel Packing":"Tier 1","Smiths Purge":"Tier 1","Smith Housings":"Tier 1",
+  "B/F& Polish":"Tier 1","BL/Scalpel Pack":"Tier 1",
+  "Grind/B&F":"Tier 1",
+  // Tier 2 — DNA
+  "DNA Cell 3":"Tier 2","DNA Cell 5":"Tier 2","DNA OC Cell # 5":"Tier 2",
+  "DNA Swab Cell":"Tier 2","ThermoformerDNA":"Tier 2",
+  // Tier 2 — FLEX
+  "FLEX Bag Carton":"Tier 2","Flex Line 3":"Tier 2","Flex Packaging":"Tier 2",
+  // Tier 2 — other
+  "30":"Tier 2","31":"Tier 2","32":"Tier 2","33":"Tier 2","34":"Tier 2",
+  "35":"Tier 2","39":"Tier 2","40":"Tier 2","41":"Tier 2","42":"Tier 2",
+  "43":"Tier 2","45":"Tier 2","46":"Tier 2","47":"Tier 2","48":"Tier 2",
+  "49":"Tier 2","4A":"Tier 2","5":"Tier 2","7":"Tier 2","9":"Tier 2",
+  "Ivers":"Tier 2","Ivers Lee":"Tier 2",
+  "PPSS":"Tier 2","PPSS Pack":"Tier 2","SPSS # 3":"Tier 2","SPSS # 4":"Tier 2",
+  "PK Dispense":"Tier 2","PK Pump D74":"Tier 2",
+  "Cartridge Assem":"Tier 2","Cut":"Tier 2",
+  "BetterShield":"Tier 2","CBF":"Tier 2","CBF 2":"Tier 2",
+  // Bell Farm
+  "NG2":"Bell Farm","OP1":"Bell Farm","OP1 Tier 1":"Bell Farm","OP1 Tier 2":"Bell Farm",
+  "Off Line Cuttin":"Bell Farm","Zone 3- CR":"Bell Farm",
+  "SMT":"Bell Farm","Notebook":"Bell Farm",
+  // Other / shared
+  "Notebook":"Operations",
+};
+
+// BU order for display
+const BU_LIST = ["Verathon","Molding","Tier 1","Tier 2","Bell Farm"];
+
+function getBU(resource) {
+  return RESOURCE_BU_MAP[resource] || "Other";
+}
+
 function categorizeReason(reason) {
   if (!reason) return "Unknown";
   const r = reason.toLowerCase();
@@ -177,12 +256,11 @@ function categorizeReason(reason) {
   if (r.includes("machin")) return "Machinery";
   if (r.includes("material")) return "Material";
   if (r.includes("not scheduled")) return "Not Scheduled";
-  return reason; // keep as-is
+  return reason;
 }
 
 function fmtHrs(h) {
   if (!h) return "—";
-  // 1 day = 3 shifts × 8h = 24h
   const days = Math.floor(h / 24);
   const rem  = (h % 24).toFixed(1);
   if (days > 0 && Number(rem) > 0) return `${days}d ${rem}h`;
@@ -210,9 +288,9 @@ function App() {
   const [allResources, setAllResources] = useState([]);
   const [showBrowse, setShowBrowse] = useState(false);
   const [browseSearch, setBrowseSearch] = useState("");
+  const [activeBU, setActiveBU] = useState("All");
   const inputRef = useRef(null);
 
-  // Load known resources from recent shift_reports for autocomplete
   useEffect(() => {
     db.collection("shift_reports").get().then(snap => {
       const rset = new Set();
@@ -232,39 +310,28 @@ function App() {
     setError(null);
     setResult(null);
     try {
-      // Fetch ALL shift_reports (up to 62 days = ~186 shifts, well under Firestore limits)
       const snap = await db.collection("shift_reports").get();
-
-      // Build per-shift data for this resource
-      // Key: "YYYY-MM-DD|shiftId"
       const shiftMap = {};
 
       snap.forEach(doc => {
         const d = doc.data();
         if (!d.date || !d.shiftId) return;
-
-        // Check if this doc has any data for our resource before creating a shiftMap entry
-        const matchingWOs    = (d.wos||[]).filter(w => w.resource === resource);
-        const matchingLDs    = (d.linesDown||[]).filter(ld => ld.resource === resource && ld.reason !== "Not Scheduled");
+        const matchingWOs = (d.wos||[]).filter(w => w.resource === resource);
+        const matchingLDs = (d.linesDown||[]).filter(ld => ld.resource === resource && ld.reason !== "Not Scheduled");
         if (matchingWOs.length === 0 && matchingLDs.length === 0) return;
 
         const key = `${d.date}|${d.shiftId}`;
-
         if (!shiftMap[key]) {
           shiftMap[key] = {
             date: d.date, shiftId: Number(d.shiftId),
             qty: 0, hrs: 0, earned: 0,
-            explicitDowntime: 0,       // from wos[].downtimeDuration
-            explicitReasons: {},       // reason → hours
-            lineDown: false,
-            lineDownReason: null,
-            lineDownDuration: 0,       // from linesDown[].duration
+            explicitDowntime: 0, explicitReasons: {},
+            lineDown: false, lineDownReason: null, lineDownDuration: 0,
             notes: [],
           };
         }
         const s = shiftMap[key];
 
-        // WO-level data
         matchingWOs.forEach(w => {
           s.qty    += Number(w.qty    || 0);
           s.hrs    += Number(w.hrs    || 0);
@@ -277,23 +344,16 @@ function App() {
           if (w.notes) s.notes.push(w.notes);
         });
 
-        // Line-down entries — just flag the shift as down with a reason.
-        // Duration is NOT accumulated here (linesDown.duration is unreliable/duplicated).
-        // The shift counts as 1 × SHIFT_HRS when totalling, handled below.
         const prevLineDown = s.lineDown;
         matchingLDs.forEach(ld => {
           s.lineDown = true;
           s.lineDownReason = s.lineDownReason || ld.reason;
         });
-        // If this is the first time we're marking it down (not already counted via wos[]),
-        // add SHIFT_HRS once for this shift under its reason category.
         if (!prevLineDown && s.lineDown && s.explicitDowntime === 0) {
           const cat = categorizeReason(s.lineDownReason);
           s.explicitReasons[cat] = (s.explicitReasons[cat] || 0) + SHIFT_HRS;
           s.explicitDowntime += SHIFT_HRS;
         }
-
-        // Report-level notes
         (d.reportNotes||[]).forEach(n => s.notes.push(`[${n.by||"?"}] ${n.text}`));
       });
 
@@ -303,67 +363,39 @@ function App() {
         return;
       }
 
-      // Sort all shifts chronologically
       const shifts = Object.values(shiftMap).sort((a, b) => {
         if (a.date !== b.date) return a.date < b.date ? -1 : 1;
         return a.shiftId - b.shiftId;
       });
 
-      // Keep only last 62 days of data
       const cutoff = dayjs().subtract(62, "day").format("YYYY-MM-DD");
       const recent = shifts.filter(s => s.date >= cutoff);
 
-      // --- INFER GAPS ---
-      // A "gap" = consecutive shifts with qty=0 AND hrs=0 AND no explicit downtime logged
-      // We mark it inferred-tooling if the gap is bounded (before or after) by an explicit tooling event
-      // Step 1: tag each shift
       const TOOLING_CATS = ["Tooling"];
-      function hasExplicitTooling(s) {
-        return Object.keys(s.explicitReasons).some(r => TOOLING_CATS.includes(r));
-      }
-      function isRunning(s) {
-        return s.qty > 0 || s.hrs > 0;
-      }
-      function isExplicitDown(s) {
-        return s.lineDown || s.explicitDowntime > 0;
-      }
-      function isEmpty(s) {
-        return !isRunning(s) && !isExplicitDown(s);
-      }
+      function hasExplicitTooling(s) { return Object.keys(s.explicitReasons).some(r => TOOLING_CATS.includes(r)); }
+      function isRunning(s)    { return s.qty > 0 || s.hrs > 0; }
+      function isExplicitDown(s) { return s.lineDown || s.explicitDowntime > 0; }
+      function isEmpty(s)      { return !isRunning(s) && !isExplicitDown(s); }
 
-      // Find all gap sequences (empty shifts)
       let i = 0;
       while (i < recent.length) {
         if (isEmpty(recent[i])) {
-          // Find extent of gap
           let j = i;
           while (j < recent.length && isEmpty(recent[j])) j++;
-          // Gap is [i..j-1]
-          // Check if bounded by tooling
           const before = recent.slice(0, i).reverse().find(s => !isEmpty(s));
           const after  = recent.slice(j).find(s => !isEmpty(s));
           const adjacentTooling =
-            (before && hasExplicitTooling(before)) ||
-            (after  && hasExplicitTooling(after));
-
-          for (let k = i; k < j; k++) {
-            recent[k]._gapInferred = adjacentTooling;
-          }
+            (before && hasExplicitTooling(before)) || (after && hasExplicitTooling(after));
+          for (let k = i; k < j; k++) recent[k]._gapInferred = adjacentTooling;
           i = j;
-        } else {
-          i++;
-        }
+        } else { i++; }
       }
 
-      // --- TOTALS ---
-      const reasonTotals = {}; // category → hours
-
+      const reasonTotals = {};
       recent.forEach(s => {
-        // Explicit downtime from wos[] and linesDown[]
         Object.entries(s.explicitReasons).forEach(([cat, hrs]) => {
           reasonTotals[cat] = (reasonTotals[cat] || 0) + hrs;
         });
-        // Inferred tooling gaps — count as SHIFT_HRS each
         if (s._gapInferred) {
           reasonTotals["Tooling (inferred)"] = (reasonTotals["Tooling (inferred)"] || 0) + SHIFT_HRS;
         }
@@ -374,7 +406,7 @@ function App() {
         .reduce((s, [, h]) => s + h, 0);
 
       const toolingHrs = (reasonTotals["Tooling"] || 0) + (reasonTotals["Tooling (inferred)"] || 0);
-      const totalShifts = recent.length;
+      const totalShifts   = recent.length;
       const runningShifts = recent.filter(isRunning).length;
 
       setResult({ shifts: recent, reasonTotals, totalDownHrs, toolingHrs, totalShifts, runningShifts, resource });
@@ -384,36 +416,52 @@ function App() {
     setLoading(false);
   }, [resourceInput]);
 
-  // Auto-run on enter
   const onKey = e => { if (e.key === "Enter") runReport(); };
-
   const r = result;
 
-  // Group shifts by week for display
   function weekLabel(date) {
     const d = dayjs(date);
     return `Wk ${d.isoWeek()} · ${d.isoWeekday(1).format("MMM D")} – ${d.isoWeekday(7).format("MMM D, YYYY")}`;
   }
 
+  // Build BU counts from allResources
+  const buCounts = {};
+  allResources.forEach(res => {
+    const bu = getBU(res);
+    buCounts[bu] = (buCounts[bu] || 0) + 1;
+  });
+
+  // Filtered resources for browse panel
+  const browseFiltered = allResources.filter(res => {
+    const matchSearch = !browseSearch || res.toLowerCase().includes(browseSearch.toLowerCase());
+    const matchBU     = activeBU === "All" || getBU(res) === activeBU;
+    return matchSearch && matchBU;
+  });
+
+  // All distinct BUs present in data
+  const presentBUs = ["All", ...BU_LIST.filter(b => buCounts[b]), "Other"].filter(b => b === "All" || buCounts[b]);
+
   return (
     <>
-      {/* Header */}
+      {/* ── Header ── */}
       <div className="header">
-        <div style={{display:"flex", alignItems:"center", gap:12}}>
+        <div style={{display:"flex", alignItems:"center", gap:16}}>
           <a href="hub.html" className="hub-link">
-            <img src={LOGO_B64} alt="Southmedic" className="logo-img"/>
-            <div style={{display:"flex",flexDirection:"column",lineHeight:1.1}}>
-              <span style={{fontSize:8,color:"var(--muted)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Production Hub</span>
+            <img src={LOGO_B64} alt="Southmedic"/>
+            <div className="hub-link-text">
+              <span className="hub-link-name">Southmedic</span>
+              <span className="hub-link-badge">Production Hub</span>
             </div>
           </a>
-          <div>
+          <div className="header-divider"/>
+          <div className="app-title-block">
             <div className="app-title">Downtime Report</div>
             <div className="app-sub">62-day downtime analysis by resource</div>
           </div>
         </div>
       </div>
 
-      {/* Controls */}
+      {/* ── Controls ── */}
       <div className="controls">
         <span className="ctrl-label">Resource</span>
         <div style={{position:"relative"}}>
@@ -431,7 +479,7 @@ function App() {
             {allResources.map(r => <option key={r} value={r}/>)}
           </datalist>
         </div>
-        <button className="run-btn" onClick={runReport} disabled={loading || !resourceInput.trim()}>
+        <button className="run-btn" onClick={() => runReport()} disabled={loading || !resourceInput.trim()}>
           {loading ? "Loading…" : "Run Report"}
         </button>
         <button
@@ -448,35 +496,50 @@ function App() {
         )}
       </div>
 
+      {/* ── Browse panel ── */}
       {showBrowse && (
-        <div style={{background:"var(--surface)",borderBottom:"1px solid var(--border)",padding:"12px 20px"}}>
-          <div style={{marginBottom:8,fontSize:11,color:"var(--muted)",fontWeight:600}}>
-            Click any resource to run report · {allResources.length} resources found in shift_reports
+        <div style={{background:"var(--surface)", borderBottom:"1px solid var(--border)", padding:"12px 20px"}}>
+          {/* BU filter row */}
+          <div style={{display:"flex", alignItems:"center", gap:6, marginBottom:10, flexWrap:"wrap"}}>
+            <span style={{fontSize:11,color:"var(--muted)",fontWeight:600,marginRight:4}}>BU:</span>
+            {presentBUs.map(bu => (
+              <button key={bu} className={`bu-pill${activeBU === bu ? " active" : ""}`}
+                onClick={() => setActiveBU(bu)}>
+                {bu}{bu !== "All" && buCounts[bu] ? ` (${buCounts[bu]})` : ""}
+              </button>
+            ))}
           </div>
-          <input
-            value={browseSearch}
-            onChange={e => setBrowseSearch(e.target.value)}
-            placeholder="Filter resources…"
-            style={{width:220,padding:"5px 10px",fontSize:12,border:"1px solid var(--border2)",
-              borderRadius:6,fontFamily:"var(--sans)",outline:"none",marginBottom:8,background:"var(--surface2)"}}
-          />
+          {/* Search + chips */}
+          <div style={{marginBottom:8}}>
+            <input
+              value={browseSearch}
+              onChange={e => setBrowseSearch(e.target.value)}
+              placeholder="Filter resources…"
+              style={{width:220,padding:"5px 10px",fontSize:12,border:"1px solid var(--border2)",
+                borderRadius:6,fontFamily:"var(--sans)",outline:"none",background:"var(--surface2)"}}
+            />
+            <span style={{fontSize:11,color:"var(--muted)",marginLeft:10}}>
+              {browseFiltered.length} resource{browseFiltered.length !== 1 ? "s" : ""} · click to run report
+            </span>
+          </div>
           <div style={{display:"flex",flexWrap:"wrap",gap:6,maxHeight:180,overflowY:"auto"}}>
-            {allResources
-              .filter(r => !browseSearch || r.toLowerCase().includes(browseSearch.toLowerCase()))
-              .map(r => (
-                <button key={r}
-                  onClick={() => { setResourceInput(r); setShowBrowse(false); runReport(r); }}
-                  style={{
-                    background: r === resourceInput ? "var(--accent)" : "var(--surface2)",
-                    color: r === resourceInput ? "#fff" : "var(--text)",
-                    border:"1px solid var(--border2)",fontSize:11,padding:"3px 10px",
-                    borderRadius:5,cursor:"pointer",fontFamily:"var(--mono)",whiteSpace:"nowrap",
-                  }}>{r}</button>
-              ))
-            }
+            {browseFiltered.map(res => (
+              <button key={res}
+                onClick={() => { setResourceInput(res); setShowBrowse(false); runReport(res); }}
+                style={{
+                  background: res === resourceInput ? "var(--accent)" : "var(--surface2)",
+                  color: res === resourceInput ? "#fff" : "var(--text)",
+                  border:"1px solid var(--border2)", fontSize:11, padding:"3px 10px",
+                  borderRadius:5, cursor:"pointer", fontFamily:"var(--mono)", whiteSpace:"nowrap",
+                }}>{res}</button>
+            ))}
+            {browseFiltered.length === 0 && (
+              <span style={{fontSize:12,color:"var(--muted)"}}>No resources match this filter.</span>
+            )}
           </div>
         </div>
       )}
+
       <div className="main">
         {!r && !loading && !error && (
           <div className="state-msg">
@@ -498,7 +561,6 @@ function App() {
         )}
 
         {r && (<>
-          {/* Summary cards */}
           <div className="summary-row">
             <div className="scard">
               <div className="slabel">Total Downtime</div>
@@ -524,16 +586,13 @@ function App() {
             </div>
           </div>
 
-          {/* Reason breakdown table */}
           {Object.keys(r.reasonTotals).filter(c => c !== "Not Scheduled").length > 0 && (<>
             <div className="section-title">Downtime by Reason</div>
             <div className="reason-table">
               <table>
                 <thead>
                   <tr>
-                    <th>Reason</th>
-                    <th>Hours</th>
-                    <th className="bar-cell">Share</th>
+                    <th>Reason</th><th>Hours</th><th className="bar-cell">Share</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -546,9 +605,7 @@ function App() {
                       return (
                         <tr key={cat}>
                           <td>
-                            <span style={{
-                              fontWeight:600, color: isInferred ? "var(--amber)" : "var(--text)"
-                            }}>{cat}</span>
+                            <span style={{fontWeight:600, color: isInferred ? "var(--amber)" : "var(--text)"}}>{cat}</span>
                             {isInferred && <span style={{fontSize:10,color:"var(--muted)",marginLeft:6}}>zero-qty gaps adjacent to tooling events</span>}
                           </td>
                           <td><span className="mono" style={{fontWeight:700, color: isInferred ? "var(--amber)" : "var(--red)"}}>{fmtHrs(hrs)}</span></td>
@@ -569,10 +626,8 @@ function App() {
             </div>
           </>)}
 
-          {/* Timeline */}
           <div className="section-title">Shift-by-Shift Timeline</div>
           <div style={{background:"var(--surface)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden"}}>
-            {/* Legend */}
             <div style={{padding:"8px 14px", background:"#f8fafc", borderBottom:"1px solid var(--border)", display:"flex", gap:16, flexWrap:"wrap"}}>
               <span style={{fontSize:11,color:"var(--muted)"}}>Legend:</span>
               <span className="badge down-explicit">🔴 Explicit downtime</span>
@@ -580,60 +635,44 @@ function App() {
               <span className="badge running">🟢 Running</span>
               <span className="badge no-data">— No data</span>
             </div>
-
             <div className="timeline" style={{padding:"4px 0"}}>
-              {/* Column headers */}
               <div className="trow header-row">
-                <span>Date</span>
-                <span>Shift</span>
-                <span>Status</span>
+                <span>Date</span><span>Shift</span><span>Status</span>
                 <span style={{textAlign:"right"}}>Qty / Hrs</span>
                 <span style={{textAlign:"right"}}>Downtime</span>
                 <span>Reason / Notes</span>
               </div>
-
               {(() => {
                 const rows = [];
                 let lastWeek = null;
-                r.shifts.forEach((s, idx) => {
+                r.shifts.forEach((s) => {
                   const wk = dayjs(s.date).isoWeek() + "-" + dayjs(s.date).isoWeekYear();
                   if (wk !== lastWeek) {
                     lastWeek = wk;
-                    rows.push(
-                      <div key={`wk-${wk}`} className="week-sep">{weekLabel(s.date)}</div>
-                    );
+                    rows.push(<div key={`wk-${wk}`} className="week-sep">{weekLabel(s.date)}</div>);
                   }
-
-                  const running   = (s.qty > 0 || s.hrs > 0) && !s.lineDown;
-                  const explDown  = s.lineDown || s.explicitDowntime > 0;
-                  const inferred  = !running && !explDown && s._gapInferred;
-                  const noData    = !running && !explDown && !inferred;
-
-                  const rowClass  = explDown ? "explicit-down" : inferred ? "inferred-down" : running ? "running" : "no-data";
-
-                  const dtHrs = s.explicitDowntime + s.lineDownDuration;
+                  const running  = (s.qty > 0 || s.hrs > 0) && !s.lineDown;
+                  const explDown = s.lineDown || s.explicitDowntime > 0;
+                  const inferred = !running && !explDown && s._gapInferred;
+                  const noData   = !running && !explDown && !inferred;
+                  const rowClass = explDown ? "explicit-down" : inferred ? "inferred-down" : running ? "running" : "no-data";
+                  const dtHrs    = s.explicitDowntime + s.lineDownDuration;
                   const topReasons = Object.entries(s.explicitReasons).sort((a,b)=>b[1]-a[1]);
-
                   rows.push(
                     <div key={`${s.date}-${s.shiftId}`} className={`trow ${rowClass}`}>
-                      {/* Date */}
                       <span style={{fontFamily:"var(--mono)",fontSize:11,color: s.shiftId===1?"var(--text)":"var(--muted)"}}>
                         {s.shiftId === 1 ? dayjs(s.date).format("ddd MMM D") : ""}
                       </span>
-                      {/* Shift */}
                       <ShiftBadge shift={s.shiftId}/>
-                      {/* Status badge */}
                       <span>
                         {explDown  && <span className="badge down-explicit">🔴 Down</span>}
                         {inferred  && <span className="badge down-inferred">🟡 Gap</span>}
                         {running   && <span className="badge running">🟢 Running</span>}
                         {noData    && <span className="badge no-data">—</span>}
                       </span>
-                      {/* Qty / Hrs */}
                       <span style={{textAlign:"right",fontFamily:"var(--mono)",fontSize:11}}>
                         {running ? `${s.qty.toLocaleString()} / ${s.hrs.toFixed(1)}h` : <span style={{color:"var(--dim)"}}>—</span>}
                       </span>
-                      {/* Downtime hrs */}
                       <span style={{textAlign:"right",fontFamily:"var(--mono)",fontSize:11,fontWeight:600}}>
                         {explDown && dtHrs > 0
                           ? <span style={{color:"var(--red)"}}>{fmtHrs(dtHrs)}</span>
@@ -642,19 +681,12 @@ function App() {
                           : <span style={{color:"var(--dim)"}}>—</span>
                         }
                       </span>
-                      {/* Reason / Notes */}
                       <span style={{display:"flex",flexWrap:"wrap",gap:4,alignItems:"center"}}>
-                        {s.lineDownReason && (
-                          <span className="reason-chip">🔴 {s.lineDownReason}</span>
-                        )}
+                        {s.lineDownReason && <span className="reason-chip">🔴 {s.lineDownReason}</span>}
                         {topReasons.filter(([cat]) => cat !== "Not Scheduled").map(([cat, hrs]) => (
-                          <span key={cat} className="reason-chip">
-                            {cat} {hrs > 0 ? `· ${fmtHrs(hrs)}` : ""}
-                          </span>
+                          <span key={cat} className="reason-chip">{cat} {hrs > 0 ? `· ${fmtHrs(hrs)}` : ""}</span>
                         ))}
-                        {inferred && (
-                          <span style={{fontSize:10,color:"var(--amber)",fontStyle:"italic"}}>adjacent to tooling event</span>
-                        )}
+                        {inferred && <span style={{fontSize:10,color:"var(--amber)",fontStyle:"italic"}}>adjacent to tooling event</span>}
                         {s.notes.slice(0,2).map((n,i) => (
                           <span key={i} style={{fontSize:10,color:"var(--muted)",display:"block",width:"100%",marginTop:2}}>💬 {n}</span>
                         ))}
@@ -667,9 +699,8 @@ function App() {
             </div>
           </div>
 
-          {/* Footer note */}
           <div style={{marginTop:16,fontSize:11,color:"var(--muted)",lineHeight:1.6}}>
-            <strong>How inferred gaps work:</strong> A shift with zero qty and zero hours that is not explicitly marked down is counted as a Tooling gap only if the same continuous gap contains or is immediately adjacent to a shift explicitly tagged with a Tooling reason. Weekend shifts and isolated empty shifts are shown as "No data" and not counted as downtime.
+            <strong>How inferred gaps work:</strong> A shift with zero qty and zero hours that is not explicitly marked down is counted as a Tooling gap only if the same continuous gap is immediately adjacent to a shift explicitly tagged with a Tooling reason. Weekend shifts and isolated empty shifts are shown as "No data" and not counted as downtime.
           </div>
         </>)}
       </div>
