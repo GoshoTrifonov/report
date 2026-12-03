@@ -203,11 +203,13 @@ function App() {
   const [result,  setResult]      = useState(null);
   const [error,   setError]       = useState(null);
   const [allResources, setAllResources] = useState([]);
+  const [showBrowse, setShowBrowse] = useState(false);
+  const [browseSearch, setBrowseSearch] = useState("");
   const inputRef = useRef(null);
 
   // Load known resources from recent shift_reports for autocomplete
   useEffect(() => {
-    db.collection("shift_reports").limit(200).get().then(snap => {
+    db.collection("shift_reports").get().then(snap => {
       const rset = new Set();
       snap.forEach(doc => {
         const d = doc.data();
@@ -215,7 +217,7 @@ function App() {
         (d.linesDown||[]).forEach(ld => { if (ld.resource) rset.add(ld.resource); });
       });
       setAllResources([...rset].sort());
-    }).catch(() => {});
+    }).catch(e => console.warn('autocomplete load failed', e));
   }, []);
 
   const runReport = useCallback(async () => {
@@ -416,6 +418,13 @@ function App() {
         <button className="run-btn" onClick={runReport} disabled={loading || !resourceInput.trim()}>
           {loading ? "Loading…" : "Run Report"}
         </button>
+        <button
+          onClick={() => setShowBrowse(b => !b)}
+          style={{background:"var(--surface2)",border:"1px solid var(--border2)",color:"var(--muted)",
+            fontSize:12,fontWeight:600,padding:"6px 14px",borderRadius:6,cursor:"pointer",
+            fontFamily:"var(--sans)",whiteSpace:"nowrap"}}>
+          {showBrowse ? "Hide" : "Browse"} resources ({allResources.length})
+        </button>
         {r && (
           <span style={{fontSize:11, color:"var(--muted)", marginLeft:8}}>
             Showing last 62 days · {r.totalShifts} shifts found
@@ -423,6 +432,35 @@ function App() {
         )}
       </div>
 
+      {showBrowse && (
+        <div style={{background:"var(--surface)",borderBottom:"1px solid var(--border)",padding:"12px 20px"}}>
+          <div style={{marginBottom:8,fontSize:11,color:"var(--muted)",fontWeight:600}}>
+            Click any resource to run report · {allResources.length} resources found in shift_reports
+          </div>
+          <input
+            value={browseSearch}
+            onChange={e => setBrowseSearch(e.target.value)}
+            placeholder="Filter resources…"
+            style={{width:220,padding:"5px 10px",fontSize:12,border:"1px solid var(--border2)",
+              borderRadius:6,fontFamily:"var(--sans)",outline:"none",marginBottom:8,background:"var(--surface2)"}}
+          />
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,maxHeight:180,overflowY:"auto"}}>
+            {allResources
+              .filter(r => !browseSearch || r.toLowerCase().includes(browseSearch.toLowerCase()))
+              .map(r => (
+                <button key={r}
+                  onClick={() => { setResourceInput(r); setShowBrowse(false); setTimeout(runReport, 50); }}
+                  style={{
+                    background: r === resourceInput ? "var(--accent)" : "var(--surface2)",
+                    color: r === resourceInput ? "#fff" : "var(--text)",
+                    border:"1px solid var(--border2)",fontSize:11,padding:"3px 10px",
+                    borderRadius:5,cursor:"pointer",fontFamily:"var(--mono)",whiteSpace:"nowrap",
+                  }}>{r}</button>
+              ))
+            }
+          </div>
+        </div>
+      )}
       <div className="main">
         {!r && !loading && !error && (
           <div className="state-msg">
