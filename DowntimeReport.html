@@ -146,10 +146,25 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); min-
   font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 20px;
   border: 1px solid var(--border2); cursor: pointer; white-space: nowrap;
   background: var(--surface2); color: var(--muted); font-family: var(--sans);
-  transition: all 0.1s;
+  transition: all 0.1s; opacity: 0.65;
 }
-.bu-pill:hover { border-color: var(--accent); color: var(--accent); }
-.bu-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.bu-pill:hover { opacity: 1; }
+.bu-pill.active { opacity: 1; }
+/* Per-BU colors */
+.bu-all         { }
+.bu-all.active  { background:#334155; color:#e2e8f0; border-color:#64748b; }
+.bu-verathon         { }
+.bu-verathon.active  { background:#1e3a5f; color:#93c5fd; border-color:#3b82f6; }
+.bu-molding          { }
+.bu-molding.active   { background:#14532d; color:#86efac; border-color:#22c55e; }
+.bu-tier1            { }
+.bu-tier1.active     { background:#451a03; color:#fcd34d; border-color:#f59e0b; }
+.bu-tier2            { }
+.bu-tier2.active     { background:#500724; color:#f9a8d4; border-color:#ec4899; }
+.bu-bellfarm         { }
+.bu-bellfarm.active  { background:#2e1065; color:#d8b4fe; border-color:#a855f7; }
+.bu-other            { }
+.bu-other.active     { background:#1e293b; color:#94a3b8; border-color:#64748b; }
 </style>
 </head>
 <body>
@@ -234,6 +249,15 @@ const RESOURCE_BU_MAP = {
 
 // BU order for display
 const BU_LIST = ["Verathon","Molding","Tier 1","Tier 2","Bell Farm"];
+function buPillClass(bu) {
+  if (bu === "All")       return "bu-all";
+  if (bu === "Verathon")  return "bu-verathon";
+  if (bu === "Molding")   return "bu-molding";
+  if (bu === "Tier 1")    return "bu-tier1";
+  if (bu === "Tier 2")    return "bu-tier2";
+  if (bu === "Bell Farm") return "bu-bellfarm";
+  return "bu-other";
+}
 
 function getBU(resource) {
   return RESOURCE_BU_MAP[resource] || "Other";
@@ -487,7 +511,7 @@ function App() {
           <div style={{display:"flex", alignItems:"center", gap:6, marginBottom:10, flexWrap:"wrap"}}>
             <span style={{fontSize:11,color:"var(--muted)",fontWeight:600,marginRight:4}}>BU:</span>
             {presentBUs.map(bu => (
-              <button key={bu} className={`bu-pill${activeBU === bu ? " active" : ""}`}
+              <button key={bu} className={`bu-pill ${buPillClass(bu)}${activeBU === bu ? " active" : ""}`}
                 onClick={() => setActiveBU(bu)}>
                 {bu}{bu !== "All" && buCounts[bu] ? ` (${buCounts[bu]})` : ""}
               </button>
