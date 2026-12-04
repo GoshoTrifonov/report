@@ -3648,7 +3648,7 @@ function DowntimeCard({ r }) {
       statBox("Total Units", totalUnits.toLocaleString()) +
       statBox("Efficiency", totalEff != null ? totalEff.toFixed(1)+"%" : "—", effColor(totalEff), effBg(totalEff)) +
       statBox("Hrs Worked", totalHrs > 0 ? totalHrs.toFixed(1)+"h" : "—") +
-      statBox("Lost Hours", totalLost > 0 ? totalLost.toFixed(1)+"h" : "—", totalLost > 0 ? "#b91c1c" : "#0f172a", totalLost > 0 ? "#fee2e2" : "#f8fafc") +
+      statBox(totalLost > 0 ? "Earned Hours" : "Lost Hours", totalLost !== 0 ? totalLost.toFixed(1)+"h" : "—", totalLost < 0 ? "#b91c1c" : totalLost > 0 ? "#15803d" : "#0f172a", totalLost < 0 ? "#fee2e2" : totalLost > 0 ? "#dcfce7" : "#f8fafc") +
       statBox("Resources", reportData.byResource.size) +
       statBox("Lines Down", reportData.downLines.length, reportData.downLines.length > 0 ? "#b91c1c" : "#0f172a", reportData.downLines.length > 0 ? "#fee2e2" : "#f8fafc") +
       `</tr></table>`;
@@ -4129,7 +4129,7 @@ function ShiftReportModal({ allRows, overrides = {}, selectedLeader, lineDown = 
     lines.push(`Entries logged: ${reportData.totalEntries}`);
     if (reportData.totalEff !== null) lines.push(`Overall efficiency: ${reportData.totalEff.toFixed(1)}%`);
     if (reportData.totalHrs > 0)  lines.push(`Hours worked: ${reportData.totalHrs.toFixed(1)}h`);
-    if (reportData.totalLost !== 0) lines.push(`Lost hours: ${reportData.totalLost.toFixed(1)}h`);
+    if (reportData.totalLost !== 0) lines.push(`${reportData.totalLost > 0 ? "Earned hours" : "Lost hours"}: ${reportData.totalLost.toFixed(1)}h`);
     lines.push("");
     if (reportData.byResource.size === 0) {
       lines.push("(No shift entries logged for this shift.)");
@@ -4181,7 +4181,7 @@ function ShiftReportModal({ allRows, overrides = {}, selectedLeader, lineDown = 
     lines.push("");
     lines.push(`TOTAL UNITS:     ${reportData.totalUnits.toLocaleString()}`);
     lines.push(`HOURS WORKED:    ${reportData.totalHrs.toFixed(1)}h`);
-    lines.push(`LOST HOURS:      ${reportData.totalLost.toFixed(1)}h`);
+    lines.push(`${reportData.totalLost > 0 ? "EARNED HOURS" : "LOST HOURS"}:    ${reportData.totalLost.toFixed(1)}h`);
     lines.push(`EFFICIENCY:      ${reportData.totalEff != null ? reportData.totalEff.toFixed(1) + "%" : "—"}`);
     lines.push(`ENTRIES:         ${reportData.totalEntries}`);
     lines.push(`LINES ACTIVE:    ${reportData.byResource.size}`);
