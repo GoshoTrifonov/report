@@ -4834,7 +4834,7 @@ function ShiftEntryPanel({ row, logShiftEntry, updateRow }) {
   const deleteEntry = (index) => {
     const pwd = prompt("Enter password to delete this entry:");
     if (pwd === null) return; // cancelled
-    if (pwd !== "chepelare") { alert("Incorrect password."); return; }
+    if (pwd !== "clearn") { alert("Incorrect password."); return; }
     const entry = history[index]; // history is sorted newest-first
     // Find the actual index in row.shifts (unsorted)
     const rawShifts = row.shifts || [];
