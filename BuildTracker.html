@@ -277,7 +277,7 @@ const RESET_AUTH_KEY = "bt_reset_authed";
 function checkResetAuth() {
   if (sessionStorage.getItem(RESET_AUTH_KEY) === "1") return true;
   const pw = prompt("Enter reset password:");
-  if (pw === "chepelare") { sessionStorage.setItem(RESET_AUTH_KEY, "1"); return true; }
+  if (pw === "clearn") { sessionStorage.setItem(RESET_AUTH_KEY, "1"); return true; }
   if (pw !== null) alert("Incorrect reset password.");
   return false;
 }
@@ -1832,6 +1832,11 @@ function BuildTracker() {
   const totalStickyTop = stickyH.header + stickyH.abr + stickyH.brs;
 
   const [showShiftReport, setShowShiftReport] = useState(false);
+  const [showBatchRecords, setShowBatchRecords] = useState(false);
+  const batchPendingCount = useMemo(
+    () => getBatchRecordLists(allRows, overrides, selectedLeader, 30).pending.length,
+    [allRows, overrides, selectedLeader]
+  );
   const [showLogModal, setShowLogModal] = useState(null); // null | "safety" | "nc"
   const [lineDownTarget, setLineDownTarget] = useState(null); // resource name or null
   const [showNextNotReady, setShowNextNotReady] = useState(false);
@@ -2129,6 +2134,8 @@ function BuildTracker() {
         <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, background: "#0f172a", padding: "8px 12px", display: "flex", flexWrap: "wrap", gap: 6, zIndex: 40 }}>
           <button onClick={() => labourInputRef.current?.click()}
             style={{ background: "#334155", color: "white", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, fontWeight: 600 }}>📋 Labour</button>
+          <button onClick={() => setShowBatchRecords(true)}
+            style={{ background: "#4f46e5", color: "white", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, fontWeight: 600 }}>📑 BR {batchPendingCount}</button>
           <button onClick={() => setMaterialsModal("setups")}
             style={{ background: stats.nextSetupsList?.length > 0 ? "#f59e0b" : "#334155", color: stats.nextSetupsList?.length > 0 ? "#1c1917" : "white", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, fontWeight: 600 }}>🔧 SetUps {stats.nextSetupsList?.length || 0}</button>
           <button onClick={() => setShowNextSummary(v => !v)}
@@ -2150,6 +2157,7 @@ function BuildTracker() {
         {materialsModal && <MaterialsNeededModal kind={materialsModal} entries={materialsModal === "setups" ? (stats.nextSetupsList || []).map(r => ({ row: r, startsInHrs: r._nowRunHrs || 0, startsAt: new Date(Date.now() + (r._nowRunHrs||0)*3600000) })) : (upcomingNotReady[materialsModal] || [])} selectedLeader={selectedLeader} onSelect={(r) => { setSelectedWo(r); setMaterialsModal(null); }} onClose={() => setMaterialsModal(null)} />}
         {showShiftReport && <ShiftReportModal allRows={allRows} overrides={overrides} selectedLeader={selectedLeader} lineDown={lineDown} shiftReportsRef={BT_SHIFT_REPORTS_REF} shiftLogsRef={BT_SHIFT_LOGS_REF} leaderList={leaderList} onClose={() => setShowShiftReport(false)} />}
         {showLogModal && <ShiftLogModal type={showLogModal} allRows={allRows} selectedLeader={selectedLeader} shiftLogsRef={BT_SHIFT_LOGS_REF} userInitials={userInitials} onClose={() => setShowLogModal(null)} />}
+        {showBatchRecords && <BatchRecordModal allRows={allRows} overrides={overrides} selectedLeader={selectedLeader} updateRow={updateRow} userInitials={userInitials} onClose={() => setShowBatchRecords(false)} />}
       </div>
     );
   }
@@ -2468,6 +2476,13 @@ function BuildTracker() {
         >
           <FileCheck2 className="w-3 h-3" /> Shift Report
         </button>
+        <button
+          onClick={() => setShowBatchRecords(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 font-semibold text-white"
+          title="Completed WOs waiting for batch record"
+        >
+          <FileCheck2 className="w-3 h-3" /> Batch Records <span className="tabular-nums">{batchPendingCount}</span>
+        </button>
         <button onClick={() => setShowLogModal("plantwide")} className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-violet-700 hover:bg-violet-800 font-semibold text-white">Plantwide</button>
         <button onClick={() => setShowLogModal("safety")} className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 font-semibold text-white">🔴 Safety</button>
         <button onClick={() => setShowLogModal("nc")} className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-orange-600 hover:bg-orange-700 font-semibold text-white">🟠 NC</button>
@@ -2522,6 +2537,7 @@ function BuildTracker() {
         />
       )}
       {showLogModal && <ShiftLogModal type={showLogModal} allRows={allRows} selectedLeader={selectedLeader} shiftLogsRef={BT_SHIFT_LOGS_REF} userInitials={userInitials} onClose={() => setShowLogModal(null)} />}
+      {showBatchRecords && <BatchRecordModal allRows={allRows} overrides={overrides} selectedLeader={selectedLeader} updateRow={updateRow} userInitials={userInitials} onClose={() => setShowBatchRecords(false)} />}
       {lineDownTarget && (
         <LineDownModal
           resource={lineDownTarget}
@@ -3295,6 +3311,214 @@ function NextSummaryModal({ rows, nowZeroQtyList, allRows, lastLabourUpdate, onS
           >
             🖨 Print
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Batch Records: completed WOs waiting for their batch record to be filed.
+// A WO counts as completed when it is in the BR flow (abr/brs) or is "done"
+// with quantity reached (labour import sets "done" directly, skipping abr).
+// Completion date/shift = the latest shift entry that produced qty.
+// Marking a BR as filed stores br_done on the override and moves abr/brs -> done.
+// ---------------------------------------------------------------------------
+const getBatchRecordLists = (allRows, overrides, selectedLeader, windowDays) => {
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - windowDays);
+  const cutoffISO = `${cutoff.getFullYear()}-${pad2(cutoff.getMonth() + 1)}-${pad2(cutoff.getDate())}`;
+  const pending = [], filed = [];
+
+  const lastProduction = (shifts) => {
+    let best = null;
+    for (const s of shifts || []) {
+      if (!(Number(s.qty) > 0) || !s.shiftDateISO) continue;
+      const d = String(s.shiftDateISO).slice(0, 10);
+      const sid = Number(s.shiftId) || 0;
+      const k = d + "#" + sid;
+      if (!best || k > best.k) best = { k, dateISO: d, shiftId: sid };
+    }
+    return best;
+  };
+
+  const consider = (r) => {
+    if (r.br_done) { filed.push(r); return; }
+    const start = r.start_qty || 0;
+    const comp = r.comp_qty || 0;
+    const inBrFlow = r.status === "abr" || r.status === "brs";
+    const finishedDone = r.status === "done" && comp > 0 && (start > 0 ? comp >= start : true);
+    if (!inBrFlow && !finishedDone) return;
+    const info = lastProduction(r.shifts);
+    if (!inBrFlow && (!info || info.dateISO < cutoffISO)) return;
+    pending.push({ row: r, info });
+  };
+
+  const planKeys = new Set();
+  for (const r of allRows) {
+    planKeys.add(rowKey(r));
+    if (selectedLeader !== "__ALL__" && r.leader !== selectedLeader) continue;
+    consider(r);
+  }
+  // WOs that dropped off the current build plan but still have saved overrides
+  for (const [k, ov] of Object.entries(overrides || {})) {
+    if (planKeys.has(k) || !ov || typeof ov !== "object") continue;
+    const i = k.indexOf("__");
+    if (i <= 0) continue;
+    if (selectedLeader !== "__ALL__" && ov.leader !== selectedLeader) continue;
+    consider({ ...ov, resource: k.slice(0, i), wo: k.slice(i + 2), comp_qty: parseFloat(ov.comp_qty) || 0, _orphan: true });
+  }
+
+  // Oldest completion first (most overdue BR on top); unknown dates last
+  pending.sort((a, b) => {
+    if (!a.info && !b.info) return 0;
+    if (!a.info) return 1;
+    if (!b.info) return -1;
+    return a.info.k.localeCompare(b.info.k);
+  });
+  filed.sort((a, b) => String(b.br_done_at || "").localeCompare(String(a.br_done_at || "")));
+  return { pending, filed: filed.slice(0, 60) };
+};
+
+function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userInitials, onClose }) {
+  const [view, setView] = useState("pending"); // "pending" | "filed"
+  const [windowDays, setWindowDays] = useState(30);
+  const { pending, filed } = useMemo(
+    () => getBatchRecordLists(allRows, overrides, selectedLeader, windowDays),
+    [allRows, overrides, selectedLeader, windowDays]
+  );
+
+  const markFiled = (r) => {
+    const changes = { br_done: true, br_done_at: new Date().toISOString(), br_done_by: userInitials || "", br_prev_status: r.status || "done" };
+    if (r.status === "abr" || r.status === "brs") changes.status = "done";
+    updateRow(r, changes);
+  };
+  const undoFiled = (r) => {
+    const changes = { br_done: false, br_done_at: null, br_done_by: null };
+    if (r.br_prev_status === "abr" || r.br_prev_status === "brs") changes.status = r.br_prev_status;
+    updateRow(r, changes);
+  };
+
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  const fmtDate = (iso) => parseLocalDate(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  const shiftName = (id) => (SHIFTS.find(s => s.id === id) || {}).label || (id ? `Shift ${id}` : "");
+  const scopeLabel = selectedLeader === "__ALL__" ? "All BUs" : buName(selectedLeader);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-start justify-center p-4 pt-12" onClick={onClose}>
+      <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <FileCheck2 className="w-5 h-5 text-indigo-700" />
+              Batch Records
+            </h2>
+            <p className="text-xs text-slate-500">Completed WOs · {scopeLabel} · tick a WO once its batch record is filed</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-stone-100 rounded"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="px-5 py-2.5 border-b border-stone-200 bg-stone-50 flex items-center gap-2 flex-wrap">
+          <button onClick={() => setView("pending")}
+            className={`px-3 py-1 rounded-md text-xs font-semibold border ${view === "pending" ? "bg-indigo-600 text-white border-indigo-700" : "bg-white text-slate-700 border-stone-300 hover:border-indigo-400"}`}>
+            To file ({pending.length})
+          </button>
+          <button onClick={() => setView("filed")}
+            className={`px-3 py-1 rounded-md text-xs font-semibold border ${view === "filed" ? "bg-slate-700 text-white border-slate-800" : "bg-white text-slate-700 border-stone-300 hover:border-slate-500"}`}>
+            Filed ({filed.length})
+          </button>
+          {view === "pending" && (
+            <label className="ml-auto text-xs text-slate-600 flex items-center gap-1.5">
+              Completed in last
+              <select value={windowDays} onChange={e => setWindowDays(Number(e.target.value))}
+                className="border border-stone-300 rounded px-1.5 py-0.5 text-xs bg-white">
+                <option value={7}>7 days</option>
+                <option value={14}>14 days</option>
+                <option value={30}>30 days</option>
+                <option value={62}>62 days</option>
+              </select>
+            </label>
+          )}
+        </div>
+
+        <div className="max-h-[62vh] overflow-auto">
+          {view === "pending" ? (
+            pending.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-slate-500 italic">No completed WOs waiting for a batch record.</div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 text-left w-14">BR filed</th>
+                    <th className="px-2 py-2 text-left">WO</th>
+                    <th className="px-2 py-2 text-left">Resource</th>
+                    <th className="px-2 py-2 text-left">Description</th>
+                    <th className="px-2 py-2 text-right">Qty</th>
+                    <th className="px-2 py-2 text-left">Completed</th>
+                    <th className="px-2 py-2 text-left">Shift</th>
+                    <th className="px-3 py-2 text-right">Age</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {pending.map(({ row: r, info }) => {
+                    const age = info ? Math.round((today0 - parseLocalDate(info.dateISO)) / 86400000) : null;
+                    const ageCls = age == null ? "text-slate-400" : age >= 7 ? "text-rose-700 font-bold" : age >= 3 ? "text-amber-700 font-semibold" : "text-slate-600";
+                    return (
+                      <tr key={rowKey(r)} className="hover:bg-stone-50">
+                        <td className="px-4 py-2">
+                          <button onClick={() => markFiled(r)} title="Batch record filed - remove from list"
+                            className="group w-6 h-6 rounded border-2 border-slate-300 hover:border-emerald-500 hover:bg-emerald-50 flex items-center justify-center text-emerald-600">
+                            <Check className="w-4 h-4 opacity-0 group-hover:opacity-100" />
+                          </button>
+                        </td>
+                        <td className="px-2 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">{r.wo}</td>
+                        <td className="px-2 py-2 text-slate-700 whitespace-nowrap">{r.resource}</td>
+                        <td className="px-2 py-2 text-slate-600 text-xs">{r.descr || "—"}</td>
+                        <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap text-slate-700">
+                          {(r.comp_qty || 0).toLocaleString()}{r.start_qty ? ` / ${r.start_qty.toLocaleString()}` : ""}
+                        </td>
+                        <td className="px-2 py-2 whitespace-nowrap text-slate-800">{info ? fmtDate(info.dateISO) : "—"}</td>
+                        <td className="px-2 py-2 whitespace-nowrap text-slate-700">{info ? shiftName(info.shiftId) : "—"}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${ageCls}`}>{age == null ? "—" : age === 0 ? "today" : `${age}d`}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          ) : (
+            filed.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-slate-500 italic">Nothing filed yet.</div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 text-left">WO</th>
+                    <th className="px-2 py-2 text-left">Resource</th>
+                    <th className="px-2 py-2 text-left">Filed</th>
+                    <th className="px-2 py-2 text-left">By</th>
+                    <th className="px-3 py-2 text-right"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {filed.map(r => (
+                    <tr key={rowKey(r)} className="hover:bg-stone-50">
+                      <td className="px-4 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">{r.wo}</td>
+                      <td className="px-2 py-2 text-slate-700 whitespace-nowrap">{r.resource}</td>
+                      <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{r.br_done_at ? new Date(r.br_done_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
+                      <td className="px-2 py-2 text-slate-600">{r.br_done_by || "—"}</td>
+                      <td className="px-3 py-2 text-right">
+                        <button onClick={() => undoFiled(r)} className="text-xs font-semibold text-slate-600 hover:text-rose-700 underline">Undo</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          )}
+        </div>
+        <div className="px-5 py-2 border-t border-stone-200 text-[10px] text-slate-500">
+          Completed = quantity reached (or Awaiting BR / BR Submitted). Date and shift come from the last shift entry that produced units.
         </div>
       </div>
     </div>
