@@ -3406,7 +3406,18 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-start justify-center p-4 pt-12" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-lg shadow-xl w-full br-modal" onClick={e => e.stopPropagation()}>
+        <style>{`
+          .br-modal{max-width:960px}
+          .br-list{max-height:62vh;overflow-y:auto}
+          .br-nw{white-space:nowrap}
+          .br-empty{padding:40px 20px}
+          .br-th-tick{width:56px}
+          .br-tick{width:24px;height:24px;border:2px solid #cbd5e1;border-radius:4px;display:flex;align-items:center;justify-content:center;background:#fff;color:#059669;cursor:pointer}
+          .br-tick svg{opacity:0}
+          .br-tick:hover{border-color:#10b981;background:#ecfdf5}
+          .br-tick:hover svg{opacity:1}
+        `}</style>
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -3441,15 +3452,15 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
           )}
         </div>
 
-        <div className="max-h-[62vh] overflow-auto">
+        <div className="br-list">
           {view === "pending" ? (
             pending.length === 0 ? (
-              <div className="px-5 py-10 text-center text-sm text-slate-500 italic">No completed WOs waiting for a batch record.</div>
+              <div className="br-empty text-center text-sm text-slate-500 italic">No completed WOs waiting for a batch record.</div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-2 text-left w-14">BR filed</th>
+                    <th className="px-4 py-2 text-left br-th-tick">BR filed</th>
                     <th className="px-2 py-2 text-left">WO</th>
                     <th className="px-2 py-2 text-left">Resource</th>
                     <th className="px-2 py-2 text-left">Description</th>
@@ -3467,19 +3478,19 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                       <tr key={rowKey(r)} className="hover:bg-stone-50">
                         <td className="px-4 py-2">
                           <button onClick={() => markFiled(r)} title="Batch record filed - remove from list"
-                            className="group w-6 h-6 rounded border-2 border-slate-300 hover:border-emerald-500 hover:bg-emerald-50 flex items-center justify-center text-emerald-600">
-                            <Check className="w-4 h-4 opacity-0 group-hover:opacity-100" />
+                            className="br-tick">
+                            <Check className="w-4 h-4" />
                           </button>
                         </td>
-                        <td className="px-2 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">{r.wo}</td>
-                        <td className="px-2 py-2 text-slate-700 whitespace-nowrap">{r.resource}</td>
+                        <td className="px-2 py-2 font-mono font-bold text-slate-900 br-nw">{r.wo}</td>
+                        <td className="px-2 py-2 text-slate-700 br-nw">{r.resource}</td>
                         <td className="px-2 py-2 text-slate-600 text-xs">{r.descr || "—"}</td>
-                        <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap text-slate-700">
+                        <td className="px-2 py-2 text-right tabular-nums br-nw text-slate-700">
                           {(r.comp_qty || 0).toLocaleString()}{r.start_qty ? ` / ${r.start_qty.toLocaleString()}` : ""}
                         </td>
-                        <td className="px-2 py-2 whitespace-nowrap text-slate-800">{info ? fmtDate(info.dateISO) : "—"}</td>
-                        <td className="px-2 py-2 whitespace-nowrap text-slate-700">{info ? shiftName(info.shiftId) : "—"}</td>
-                        <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${ageCls}`}>{age == null ? "—" : age === 0 ? "today" : `${age}d`}</td>
+                        <td className="px-2 py-2 br-nw text-slate-800">{info ? fmtDate(info.dateISO) : "—"}</td>
+                        <td className="px-2 py-2 br-nw text-slate-700">{info ? shiftName(info.shiftId) : "—"}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums br-nw ${ageCls}`}>{age == null ? "—" : age === 0 ? "today" : `${age}d`}</td>
                       </tr>
                     );
                   })}
@@ -3488,7 +3499,7 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
             )
           ) : (
             filed.length === 0 ? (
-              <div className="px-5 py-10 text-center text-sm text-slate-500 italic">Nothing filed yet.</div>
+              <div className="br-empty text-center text-sm text-slate-500 italic">Nothing filed yet.</div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
@@ -3503,9 +3514,9 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                 <tbody className="divide-y divide-stone-100">
                   {filed.map(r => (
                     <tr key={rowKey(r)} className="hover:bg-stone-50">
-                      <td className="px-4 py-2 font-mono font-bold text-slate-900 whitespace-nowrap">{r.wo}</td>
-                      <td className="px-2 py-2 text-slate-700 whitespace-nowrap">{r.resource}</td>
-                      <td className="px-2 py-2 text-slate-600 whitespace-nowrap">{r.br_done_at ? new Date(r.br_done_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
+                      <td className="px-4 py-2 font-mono font-bold text-slate-900 br-nw">{r.wo}</td>
+                      <td className="px-2 py-2 text-slate-700 br-nw">{r.resource}</td>
+                      <td className="px-2 py-2 text-slate-600 br-nw">{r.br_done_at ? new Date(r.br_done_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—"}</td>
                       <td className="px-2 py-2 text-slate-600">{r.br_done_by || "—"}</td>
                       <td className="px-3 py-2 text-right">
                         <button onClick={() => undoFiled(r)} className="text-xs font-semibold text-slate-600 hover:text-rose-700 underline">Undo</button>
