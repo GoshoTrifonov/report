@@ -4773,6 +4773,7 @@ function ShiftLogModal({ type, allRows, selectedLeader, shiftLogsRef, userInitia
   const [saved, setSaved] = React.useState(false);
   const [histFilter, setHistFilter] = React.useState("all");
   const [histRange, setHistRange] = React.useState("this_week");
+  const [exportMsg, setExportMsg] = React.useState("");
 
   const resources = React.useMemo(() => {
     const seen = new Set();
@@ -4783,7 +4784,7 @@ function ShiftLogModal({ type, allRows, selectedLeader, shiftLogsRef, userInitia
   React.useEffect(() => {
     if (activeTab !== "history" || !shiftLogsRef) return;
     setLogsLoading(true);
-    shiftLogsRef.orderBy("shiftDate", "desc").limit(200).get().then(snap => {
+    shiftLogsRef.orderBy("shiftDate", "desc").limit(500).get().then(snap => {
       setLogs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
       setLogsLoading(false);
     }).catch(() => setLogsLoading(false));
@@ -4841,6 +4842,95 @@ function ShiftLogModal({ type, allRows, selectedLeader, shiftLogsRef, userInitia
   const shiftLabel = (id) => id === 1 ? "S1 Mid" : id === 2 ? "S2 Day" : id === 3 ? "S3 Aft" : "?";
   const typeColor = (t) => t === "safety" ? "#dc2626" : t === "plantwide" ? "#7c3aed" : "#ea580c";
   const typeLabel = (t) => t === "safety" ? "Safety" : t === "plantwide" ? "Plantwide" : "NC";
+
+  // ---- Slide export: ONE table with a coloured band per category (pastes into PowerPoint as one table) ----
+  const escH = (v) => String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/\n/g,"<br>");
+  const flashMsg = (m) => { setExportMsg(m); setTimeout(() => setExportMsg(""), 3500); };
+  const buildSlideExport = () => {
+    const now = new Date();
+    const mdy = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    let periodText = "";
+    if (histRange === "this_month") periodText = now.toLocaleDateString("en-US", { month: "long", year: "numeric" }) + " (to date)";
+    else if (histRange === "last_month") periodText = new Date(now.getFullYear(), now.getMonth() - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    else {
+      const sow = new Date(now); sow.setDate(sow.getDate() - sow.getDay()); sow.setHours(0,0,0,0);
+      if (histRange === "last_week") { sow.setDate(sow.getDate() - 7); const e = new Date(sow); e.setDate(e.getDate() + 6); periodText = `${mdy(sow)} - ${mdy(e)}`; }
+      else periodText = `${mdy(sow)} - ${mdy(now)}`;
+    }
+    const scope = selectedLeader === "__ALL__" ? "All BUs" : buName(selectedLeader);
+    const cats = histFilter === "all" ? ["safety", "nc", "plantwide"] : [histFilter];
+    const catName = { safety: "SAFETY", nc: "NON-CONFORMANCE (NC)", plantwide: "PLANTWIDE" };
+    const norm = (t) => (t === "safety" || t === "plantwide") ? t : "nc";
+    const fmtD = (iso) => parseLocalDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const sections = cats.map(c => ({
+      type: c,
+      rows: filteredLogs.filter(l => norm(l.type) === c).slice()
+        .sort((a, b) => ((a.shiftDate || "") + (a.shiftId || 0)).localeCompare((b.shiftDate || "") + (b.shiftId || 0))),
+    }));
+    const refParts = (l) => [l.ncNum ? (/^nc/i.test(String(l.ncNum).trim()) ? String(l.ncNum).trim() : `NC ${l.ncNum}`) : "", l.ncPart ? `Part ${l.ncPart}` : "", l.wo ? `WO ${l.wo}` : ""].filter(Boolean);
+    const FONT = "font-family:Calibri,Arial,sans-serif;";
+    const cell = `border:1px solid #cbd5e1;padding:4px 6px;vertical-align:top;font-size:10pt;color:#0f172a;${FONT}`;
+    const th = `border:1px solid #94a3b8;padding:4px 6px;background:#e2e8f0;font-size:10pt;font-weight:bold;text-align:left;color:#0f172a;${FONT}`;
+    let html = `<table style="border-collapse:collapse;width:100%;${FONT}">`;
+    let text = "";
+    sections.forEach(sec => {
+      const color = typeColor(sec.type);
+      const n = sec.rows.length;
+      const head = `${catName[sec.type]} - ${n} ${n === 1 ? "entry" : "entries"}`;
+      html += `<tr><td colspan="6" style="background:${color};color:#ffffff;font-weight:bold;font-size:11pt;padding:5px 8px;border:1px solid ${color};${FONT}">${escH(head)}</td></tr>`;
+      text += head + "\n";
+      if (!n) {
+        html += `<tr><td colspan="6" style="${cell}font-style:italic;color:#64748b;">No entries this period</td></tr>`;
+        text += "No entries this period\n\n";
+        return;
+      }
+      html += `<tr><th style="${th}width:7%;">Date</th><th style="${th}width:8%;">Shift</th><th style="${th}width:13%;">Line</th><th style="${th}width:12%;">Type</th><th style="${th}width:48%;">Description</th><th style="${th}width:12%;">Reference</th></tr>`;
+      text += "Date\tShift\tLine\tType\tDescription\tReference\n";
+      sec.rows.forEach((l, i) => {
+        const bg = i % 2 ? "#f8fafc" : "#ffffff";
+        const refs = refParts(l);
+        html += `<tr style="background:${bg};">` +
+          `<td style="${cell}white-space:nowrap;background:${bg};">${escH(l.shiftDate ? fmtD(l.shiftDate) : "")}</td>` +
+          `<td style="${cell}white-space:nowrap;background:${bg};">${escH(shiftLabel(l.shiftId))}</td>` +
+          `<td style="${cell}background:${bg};">${escH(l.resource || "")}</td>` +
+          `<td style="${cell}background:${bg};">${escH(l.severity || "")}</td>` +
+          `<td style="${cell}background:${bg};">${escH(l.description || "")}</td>` +
+          `<td style="${cell}background:${bg};">${refs.map(escH).join("<br>")}</td></tr>`;
+        text += [l.shiftDate ? fmtD(l.shiftDate) : "", shiftLabel(l.shiftId), l.resource || "", l.severity || "", (l.description || "").replace(/\s+/g, " "), refs.join(" | ")].join("\t") + "\n";
+      });
+      text += "\n";
+    });
+    html += "</table>";
+    const label = histFilter === "all" ? "Safety, NC & Plantwide" : typeLabel(histFilter);
+    return { html, text, title: `${scope} - ${label} - ${periodText}` };
+  };
+  const openSlideWindow = () => {
+    const { html, title } = buildSlideExport();
+    const w = window.open("", "_blank");
+    if (!w) { flashMsg("Pop-up blocked - allow pop-ups for this page"); return; }
+    const copyJs = "var r=document.createRange();r.selectNode(document.getElementById('tbl'));var s=window.getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');s.removeAllRanges();this.textContent='Copied! Paste into PowerPoint';";
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escH(title)}</title></head>` +
+      `<body style="font-family:Calibri,Arial,sans-serif;margin:24px;background:#ffffff;">` +
+      `<div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;flex-wrap:wrap;">` +
+      `<h2 style="margin:0;font-size:18px;color:#0f172a;">${escH(title)}</h2>` +
+      `<button onclick="${copyJs}" style="background:#1e3a5f;color:#fff;border:0;border-radius:6px;padding:7px 14px;font-size:13px;font-weight:bold;cursor:pointer;">Copy table</button>` +
+      `</div><div id="tbl">${html}</div></body></html>`);
+    w.document.close();
+  };
+  const copyForSlide = async () => {
+    const { html, text } = buildSlideExport();
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        })]);
+        flashMsg("Copied - paste into PowerPoint");
+        return;
+      }
+    } catch (e) { console.warn("Clipboard write failed, opening window instead", e); }
+    openSlideWindow();
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
@@ -4964,6 +5054,15 @@ function ShiftLogModal({ type, allRows, selectedLeader, shiftLogsRef, userInitia
                   style={{backgroundColor: histRange===r.id ? "#1e3a5f" : "white", color: histRange===r.id ? "white" : "#64748b", border:"1px solid #e2e8f0"}}
                   className="px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap">{r.label}</button>
               ))}
+              <div className="ml-auto flex items-center gap-1">
+                {exportMsg && <span style={{fontSize:11,fontWeight:600,color:"#047857",marginRight:4}}>{exportMsg}</span>}
+                <button onClick={copyForSlide} disabled={logsLoading}
+                  style={{backgroundColor:"#1e3a5f",color:"white",border:"1px solid #1e3a5f",whiteSpace:"nowrap"}}
+                  className="px-2 py-0.5 rounded text-[11px] font-semibold">📋 Copy for slide</button>
+                <button onClick={openSlideWindow} disabled={logsLoading}
+                  style={{backgroundColor:"white",color:"#1e3a5f",border:"1px solid #1e3a5f",whiteSpace:"nowrap"}}
+                  className="px-2 py-0.5 rounded text-[11px] font-semibold">↗ New window</button>
+              </div>
             </div>
             <div className="flex-1 overflow-auto">
               {logsLoading && <div className="text-center py-10 text-sm text-slate-400">Loading...</div>}
