@@ -508,7 +508,21 @@ function SkuLookup({ onClose, author }) {
 }
 
 // ─── SINGLE RESOURCE CARD ────────────────────────────────────────────────────
-function ResourceCard({ name, bu, author, currentPart, currentDescr }) {
+function ResourceCard({ name, bu, author, parts }) {
+  // Default = what BuildTracker shows as NOW; user can pick any other part assigned to this line
+  const [pickedPart, setPickedPart] = React.useState(() => {
+    try { return localStorage.getItem("nb_pick_" + name) || ""; } catch(e) { return ""; }
+  });
+  const nowEntry = parts.find(p => p.pos !== "DONE") || parts[0] || null;
+  const picked = pickedPart ? parts.find(p => p.part === pickedPart) : null;
+  const current = picked || nowEntry;
+  const currentPart = current ? current.part : null;
+  const currentDescr = current ? current.descr : "";
+  const choosePart = (val) => {
+    const v = val === "__auto__" ? "" : val;
+    setPickedPart(v);
+    try { if (v) localStorage.setItem("nb_pick_" + name, v); else localStorage.removeItem("nb_pick_" + name); } catch(e) {}
+  };
   const [scheduled, setScheduled] = React.useState(false);
   const [notes, setNotes] = React.useState([]);
   const [showAdd, setShowAdd] = React.useState(false);
@@ -595,8 +609,30 @@ function ResourceCard({ name, bu, author, currentPart, currentDescr }) {
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <span className="font-semibold text-white text-sm truncate">{name}</span>
           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${colors.pill}`}>{bu}</span>
-          {currentPart && (
+          {currentPart && parts.length > 1 && (
+            <select
+              value={picked ? picked.part : "__auto__"}
+              onChange={e => choosePart(e.target.value)}
+              title="Choose which part's notes to show (default = current NOW work order)"
+              className="text-xs font-mono font-medium bg-violet-900/40 text-violet-300 border border-violet-800 rounded-full px-2 py-0.5 max-w-[16rem]"
+            >
+              <option value="__auto__">{nowEntry ? `${nowEntry.pos} · ${nowEntry.part} (auto)` : "auto"}</option>
+              {["NOW","NEXT","THEN","QUEUE","DONE"].map(pos => {
+                const group = parts.filter(p => p.pos === pos);
+                if (!group.length) return null;
+                return (
+                  <optgroup key={pos} label={pos === "DONE" ? "Finished" : pos === "QUEUE" ? "Later in queue" : pos}>
+                    {group.map(p => <option key={p.part} value={p.part}>{p.part} — {p.descr}</option>)}
+                  </optgroup>
+                );
+              })}
+            </select>
+          )}
+          {currentPart && parts.length <= 1 && (
             <span className="text-xs px-2 py-0.5 rounded-full font-mono font-medium bg-violet-900/40 text-violet-300 border border-violet-800">{currentPart}</span>
+          )}
+          {currentPart && current && current.pos && (
+            <span className={`text-xs px-1.5 py-0.5 rounded font-semibold ${current.pos === "NOW" ? "bg-amber-900/50 text-amber-300" : "bg-slate-700 text-slate-400"}`}>{current.pos}</span>
           )}
           {currentPart && currentDescr && (
             <span className="text-xs text-slate-500 truncate max-w-xs">{currentDescr}</span>
@@ -904,41 +940,55 @@ function App() {
   const [author, setAuthor] = React.useState(() => localStorage.getItem("nb_author") || "");
   const [showInitialsPrompt, setShowInitialsPrompt] = React.useState(() => !localStorage.getItem("nb_author"));
 
-  // Build plan — live from Firestore (mirrors BuildTracker's fbParse exactly)
-  // Doc: buildtracker/build_plan  →  { data: JSON.stringify({ rows: [...], fileName, uploadedAt }) }
-  // Each row has: { resource, part, descr, wo, ... }
-  const [buildPlanMap, setBuildPlanMap] = React.useState({}); // resource -> {part, descr}
+  // Build plan + overrides — live from Firestore, mirroring BuildTracker exactly.
+  //  buildtracker/build_plan -> { data: JSON({rows:[{resource,wo,part,descr,status,...}]}) }
+  //  buildtracker/overrides  -> { data: JSON({ "<resource>__<wo>": {status, comp_qty, ...} }) }
+  // BuildTracker keeps WIP / done / abr / brs in the overrides doc, NOT in the plan rows,
+  // so both must be read to know which work order is really running (NOW).
+  const [planRows, setPlanRows] = React.useState([]);
+  const [overrides, setOverrides] = React.useState({});
   React.useEffect(() => {
-    const unsub = db.collection("buildtracker").doc("build_plan").onSnapshot(snap => {
-      if (!snap.exists) { setBuildPlanMap({}); return; }
-      try {
-        const parsed = JSON.parse(snap.data().data || "null");
-        if (!parsed || !parsed.rows) { setBuildPlanMap({}); return; }
-        const map = {};
-        // First pass: prefer first non-done row with a part number
-        parsed.rows.forEach(r => {
-          if (!r.resource) return;
-          if (map[r.resource]) return; // already have a winner
-          const isDone = (r.status || "").toLowerCase() === "done";
-          if (!isDone && r.part) {
-            map[r.resource] = { part: r.part, descr: r.descr || "" };
-          }
-        });
-        // Second pass: if a resource only has done/no-part rows, take what we can
-        parsed.rows.forEach(r => {
-          if (!r.resource || map[r.resource]) return;
-          if (r.part) {
-            map[r.resource] = { part: r.part, descr: r.descr || "" };
-          }
-        });
-        setBuildPlanMap(map);
-      } catch(e) {
-        console.warn("Notebook: build plan parse error", e);
-        setBuildPlanMap({});
-      }
-    });
-    return () => unsub();
+    const parse = snap => { try { return snap.exists ? JSON.parse(snap.data().data || "null") : null; } catch(e) { return null; } };
+    const u1 = db.collection("buildtracker").doc("build_plan").onSnapshot(snap => {
+      const d = parse(snap);
+      setPlanRows(d && Array.isArray(d.rows) ? d.rows : []);
+    }, err => console.warn("Notebook: build plan listener", err));
+    const u2 = db.collection("buildtracker").doc("overrides").onSnapshot(snap => {
+      setOverrides(parse(snap) || {});
+    }, err => console.warn("Notebook: overrides listener", err));
+    return () => { u1(); u2(); };
   }, []);
+
+  // resource -> ordered list of unique parts: { part, descr, wo, status, pos }
+  //   pos: "NOW" | "NEXT" | "THEN" | "QUEUE" for active work orders, "DONE" for finished ones
+  const partsByResource = React.useMemo(() => {
+    const FINISHED = new Set(["abr", "brs", "done"]);
+    const byRes = {};
+    planRows.forEach((r, idx) => {
+      if (!r || !r.resource) return;
+      const o = overrides[`${r.resource}__${r.wo || "no-wo"}`] || {};
+      const row = { ...r, ...o, _idx: idx };
+      (byRes[r.resource] = byRes[r.resource] || []).push(row);
+    });
+    const out = {};
+    Object.keys(byRes).forEach(res => {
+      const rows = byRes[res].sort((x, y) => x._idx - y._idx);
+      const active = rows.filter(r => !FINISHED.has(r.status || "todo"));
+      const finished = rows.filter(r => FINISHED.has(r.status || "todo"));
+      const posLabels = ["NOW", "NEXT", "THEN"];
+      const list = [];
+      const seen = new Set();
+      const add = (r, pos) => {
+        if (!r.part || seen.has(r.part)) return;
+        seen.add(r.part);
+        list.push({ part: r.part, descr: r.descr || "", wo: r.wo || "", status: r.status || "todo", pos });
+      };
+      active.forEach((r, i) => add(r, posLabels[i] || "QUEUE"));
+      finished.forEach(r => add(r, "DONE"));
+      if (list.length) out[res] = list;
+    });
+    return out;
+  }, [planRows, overrides]);
 
   // SKU lookup modal
   const [showSkuLookup, setShowSkuLookup] = React.useState(false);
@@ -1194,8 +1244,7 @@ function App() {
             name={resource}
             bu={getBUForResource(resource)}
             author={author}
-            currentPart={(buildPlanMap[resource] || {}).part || null}
-            currentDescr={(buildPlanMap[resource] || {}).descr || ""}
+            parts={partsByResource[resource] || []}
           />
         ))}
       </div>
