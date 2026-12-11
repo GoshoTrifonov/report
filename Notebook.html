@@ -34,8 +34,63 @@
   @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
   .saving-dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; display: inline-block; animation: pulse 1s infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  html { font-size: var(--nb-fs, 20px); }
+  /* ===== LIGHT THEME ===== */
+  html.light body { background:#eef2f7; color:#0f172a; }
+  html.light ::-webkit-scrollbar-track { background:#e2e8f0; } html.light ::-webkit-scrollbar-thumb { background:#94a3b8; }
+  html.light .card { background:#ffffff; border-color:#cbd5e1; box-shadow:0 1px 2px rgba(15,23,42,.06); }
+  html.light .card:hover { border-color:#94a3b8; }
+  html.light .scheduled-on { background:#dcfce7; border-color:#16a34a !important; }
+  html.light .note-item, html.light .sku-note { background:#f1f5f9 !important; }
+  html.light .bg-slate-900 { background-color:#f8fafc !important; }
+  html.light .bg-slate-800 { background-color:#e2e8f0 !important; }
+  html.light .bg-slate-700 { background-color:#cbd5e1 !important; }
+  html.light .bg-slate-800\/40, html.light .bg-slate-800\/30 { background-color:#e2e8f0 !important; }
+  html.light .hover\:bg-slate-700:hover { background-color:#cbd5e1 !important; }
+  html.light .text-white { color:#0f172a !important; }
+  html.light .text-slate-200 { color:#1e293b !important; }
+  html.light .text-slate-300, html.light .hover\:text-slate-300:hover, html.light .hover\:text-slate-200:hover { color:#334155 !important; }
+  html.light .text-slate-400 { color:#475569 !important; }
+  html.light .text-slate-500 { color:#475569 !important; }
+  html.light .text-slate-600 { color:#64748b !important; }
+  html.light .text-slate-700 { color:#64748b !important; }
+  html.light .border-slate-800 { border-color:#e2e8f0 !important; }
+  html.light .border-slate-700, html.light .border-slate-600 { border-color:#cbd5e1 !important; }
+  html.light .text-violet-300, html.light .text-violet-400 { color:#6d28d9 !important; }
+  html.light .text-violet-700 { color:#7c3aed !important; }
+  html.light .text-blue-400 { color:#1d4ed8 !important; }
+  html.light .text-red-400 { color:#b91c1c !important; }
+  html.light .text-amber-300 { color:#92400e !important; }
+  html.light .text-sky-300 { color:#0369a1 !important; } html.light .text-rose-300 { color:#be123c !important; }
+  html.light .text-purple-300 { color:#7e22ce !important; } html.light .text-emerald-300, html.light .text-emerald-400 { color:#047857 !important; }
+  html.light .bg-violet-900\/40 { background-color:#ede9fe !important; } html.light .border-violet-800 { border-color:#c4b5fd !important; }
+  html.light .bg-amber-900\/50, html.light .bg-amber-900\/40, html.light .bg-amber-900 { background-color:#fef3c7 !important; }
+  html.light .bg-sky-900, html.light .bg-sky-900\/40 { background-color:#e0f2fe !important; }
+  html.light .bg-rose-900, html.light .bg-rose-900\/40 { background-color:#ffe4e6 !important; }
+  html.light .bg-purple-900, html.light .bg-purple-900\/40 { background-color:#f3e8ff !important; }
+  html.light .bg-emerald-900, html.light .bg-emerald-900\/40 { background-color:#d1fae5 !important; }
+  html.light .bg-blue-900\/20 { background-color:#dbeafe !important; }
+  html.light .border-red-900 { border-color:#fca5a5 !important; }
+  html.light input, html.light textarea, html.light select { color:#0f172a; }
+  /* keep white text on solid coloured buttons */
+  html.light .bg-blue-600.text-white, html.light .bg-blue-500.text-white, html.light .bg-violet-600.text-white,
+  html.light .bg-green-600.text-white, html.light .bg-red-700.text-white, html.light .bg-amber-600.text-white { color:#fff !important; }
+  /* header stays navy in both themes */
+  html.light .app-header .text-white { color:#fff !important; }
+  html.light .app-header .text-slate-500, html.light .app-header .text-slate-400 { color:#cbd5e1 !important; }
+  html.light .app-header .bg-slate-800 { background-color:rgba(255,255,255,.12) !important; }
+  html.light .app-header .hover\:bg-slate-700:hover { background-color:rgba(255,255,255,.22) !important; }
+  html.light .app-header .border-slate-700 { border-color:rgba(255,255,255,.25) !important; }
+  html.light .app-header .text-violet-400 { color:#ddd6fe !important; }
+  html.light .app-header .bg-violet-900\/40 { background-color:rgba(167,139,250,.25) !important; }
+  html.light .app-header .border-violet-800 { border-color:rgba(196,181,253,.5) !important; }
   .drag-row { transition: border-color 0.1s, background 0.1s, opacity 0.1s, transform 0.1s; }
 </style>
+<script>
+  try { if (localStorage.getItem("nb_theme") === "light") document.documentElement.classList.add("light");
+        var fs = parseInt(localStorage.getItem("nb_fs"),10); if (fs>=14 && fs<=30) document.documentElement.style.setProperty("--nb-fs", fs+"px"); } catch(e) {}
+</script>
 </head>
 <body>
 <script type="text/babel">
@@ -346,7 +401,7 @@ function SkuNotesPanel({ part, descr, author }) {
       {notes.length > 0 && (
         <div className="space-y-2">
           {visibleNotes.map(note => (
-            <div key={note.id} className="rounded-r-lg p-2.5 fade-in" style={{borderLeft:"3px solid #a78bfa", background:"#0f172a"}}>
+            <div key={note.id} className="sku-note rounded-r-lg p-2.5 fade-in" style={{borderLeft:"3px solid #a78bfa", background:"#0f172a"}}>
               <p className="text-sm text-slate-200 leading-relaxed">{note.text}</p>
               <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                 <span className="text-xs font-medium text-violet-400">{note.author}</span>
@@ -990,6 +1045,22 @@ function App() {
     return out;
   }, [planRows, overrides]);
 
+  // Theme + text size (saved on this device)
+  const [theme, setTheme] = React.useState(() => document.documentElement.classList.contains("light") ? "light" : "dark");
+  const [fontPx, setFontPx] = React.useState(() => { try { return parseInt(localStorage.getItem("nb_fs"),10) || 20; } catch(e) { return 20; } });
+  const toggleTheme = () => {
+    const next = theme === "light" ? "dark" : "light";
+    document.documentElement.classList.toggle("light", next === "light");
+    setTheme(next);
+    try { localStorage.setItem("nb_theme", next); } catch(e) {}
+  };
+  const changeFont = (delta) => {
+    const next = Math.max(16, Math.min(28, fontPx + delta));
+    setFontPx(next);
+    document.documentElement.style.setProperty("--nb-fs", next + "px");
+    try { localStorage.setItem("nb_fs", String(next)); } catch(e) {}
+  };
+
   // SKU lookup modal
   const [showSkuLookup, setShowSkuLookup] = React.useState(false);
 
@@ -1133,7 +1204,7 @@ function App() {
       )}
 
       {/* Header */}
-      <div className="sticky top-0 z-10 shadow-lg" style={{background:"#1e3a5f",borderBottom:"1px solid #163058"}}>
+      <div className="app-header sticky top-0 z-10 shadow-lg" style={{background:"#1e3a5f",borderBottom:"1px solid #163058"}}>
         <div className="max-w-4xl mx-auto px-4 py-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
@@ -1162,6 +1233,12 @@ function App() {
                 onChange={e => setSearch(e.target.value)}
                 className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-slate-500 w-36"
               />
+              {/* Text size + theme */}
+              <div className="flex items-center gap-1">
+                <button onClick={() => changeFont(-1)} title="Smaller text" className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 rounded-lg text-xs font-bold">A−</button>
+                <button onClick={() => changeFont(1)} title="Larger text" className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 rounded-lg text-base font-bold leading-none">A+</button>
+                <button onClick={toggleTheme} title={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 rounded-lg text-xs font-medium">{theme === "light" ? "🌙 Dark" : "☀️ Light"}</button>
+              </div>
               {/* Part lookup button */}
               <button
                 onClick={() => setShowSkuLookup(true)}
