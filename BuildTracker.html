@@ -3322,8 +3322,30 @@ function NextSummaryModal({ rows, nowZeroQtyList, allRows, lastLabourUpdate, onS
 // A WO counts as completed when it is in the BR flow (abr/brs) or is "done"
 // with quantity reached (labour import sets "done" directly, skipping abr).
 // Completion date/shift = the latest shift entry that produced qty.
-// Marking a BR as filed stores br_done on the override and moves abr/brs -> done.
+// Marking a BR as filed stores br_done (+ a snapshot of the completion date/shift)
+// on the override and moves abr/brs -> done.
 // ---------------------------------------------------------------------------
+
+// Working-shift math: 3 shifts per Mon-Fri, no weekend shifts, 1 shift = 8 hours.
+// A weekend date counts as Monday Shift 1.
+const workShiftIndex = (dateISO, shiftId) => {
+  const d = parseLocalDate(dateISO);
+  let sid = Number(shiftId) || 1;
+  while (d.getDay() === 0 || d.getDay() === 6) { d.setDate(d.getDate() + 1); sid = 1; }
+  const days = Math.round((d - new Date(2020, 0, 6)) / 86400000); // 2020-01-06 is a Monday
+  const wk = Math.floor(days / 7);
+  return (wk * 5 + (days - wk * 7)) * 3 + (sid - 1);
+};
+const shiftPointOf = (date) => {
+  const { shiftId, shiftDate } = getCurrentShift(date);
+  const p = (n) => String(n).padStart(2, "0");
+  return { dateISO: `${shiftDate.getFullYear()}-${p(shiftDate.getMonth() + 1)}-${p(shiftDate.getDate())}`, shiftId };
+};
+const workShiftsBetween = (from, to) =>
+  Math.max(0, workShiftIndex(to.dateISO, to.shiftId) - workShiftIndex(from.dateISO, from.shiftId));
+const fmtWorkTime = (shifts) =>
+  shifts == null ? "—" : shifts === 0 ? "same shift" : `${shifts * 8}h (${shifts} shift${shifts === 1 ? "" : "s"})`;
+
 const getBatchRecordLists = (allRows, overrides, selectedLeader, windowDays) => {
   const pad2 = (n) => String(n).padStart(2, "0");
   const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - windowDays);
@@ -3341,9 +3363,13 @@ const getBatchRecordLists = (allRows, overrides, selectedLeader, windowDays) => 
     }
     return best;
   };
+  // Completion date/shift saved at the moment the BR was ticked (survives shift-history pruning)
+  const snapInfo = (r) => r.br_comp_date
+    ? { k: String(r.br_comp_date).slice(0, 10) + "#" + (Number(r.br_comp_shift) || 0), dateISO: String(r.br_comp_date).slice(0, 10), shiftId: Number(r.br_comp_shift) || 0 }
+    : null;
 
   const consider = (r) => {
-    if (r.br_done) { filed.push(r); return; }
+    if (r.br_done) { filed.push({ row: r, info: snapInfo(r) || lastProduction(r.shifts) }); return; }
     const start = r.start_qty || 0;
     const comp = r.comp_qty || 0;
     const inBrFlow = r.status === "abr" || r.status === "brs";
@@ -3376,25 +3402,31 @@ const getBatchRecordLists = (allRows, overrides, selectedLeader, windowDays) => 
     if (!b.info) return -1;
     return a.info.k.localeCompare(b.info.k);
   });
-  filed.sort((a, b) => String(b.br_done_at || "").localeCompare(String(a.br_done_at || "")));
-  return { pending, filed: filed.slice(0, 60) };
+  filed.sort((a, b) => String(b.row.br_done_at || "").localeCompare(String(a.row.br_done_at || "")));
+  return { pending, filed };
 };
 
 function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userInitials, onClose }) {
-  const [view, setView] = useState("pending"); // "pending" | "filed"
+  const [view, setView] = useState("pending"); // "pending" | "filed" | "report"
   const [windowDays, setWindowDays] = useState(30);
+  const [reportDays, setReportDays] = useState(30);
+  const [msg, setMsg] = useState("");
   const { pending, filed } = useMemo(
     () => getBatchRecordLists(allRows, overrides, selectedLeader, windowDays),
     [allRows, overrides, selectedLeader, windowDays]
   );
 
-  const markFiled = (r) => {
-    const changes = { br_done: true, br_done_at: new Date().toISOString(), br_done_by: userInitials || "", br_prev_status: r.status || "done" };
+  const markFiled = (r, info) => {
+    const changes = {
+      br_done: true, br_done_at: new Date().toISOString(), br_done_by: userInitials || "",
+      br_prev_status: r.status || "done",
+      br_comp_date: info ? info.dateISO : null, br_comp_shift: info ? info.shiftId : null,
+    };
     if (r.status === "abr" || r.status === "brs") changes.status = "done";
     updateRow(r, changes);
   };
   const undoFiled = (r) => {
-    const changes = { br_done: false, br_done_at: null, br_done_by: null };
+    const changes = { br_done: false, br_done_at: null, br_done_by: null, br_comp_date: null, br_comp_shift: null };
     if (r.br_prev_status === "abr" || r.br_prev_status === "brs") changes.status = r.br_prev_status;
     updateRow(r, changes);
   };
@@ -3403,6 +3435,84 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
   const fmtDate = (iso) => parseLocalDate(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   const shiftName = (id) => (SHIFTS.find(s => s.id === id) || {}).label || (id ? `Shift ${id}` : "");
   const scopeLabel = selectedLeader === "__ALL__" ? "All BUs" : buName(selectedLeader);
+
+  // ---- Report: working time from WO completion to "batch record filed" ----
+  const report = useMemo(() => {
+    if (view !== "report") return null;
+    const { pending: repPending, filed: repFiled } = getBatchRecordLists(allRows, overrides, selectedLeader, reportDays);
+    const cutoffMs = Date.now() - reportDays * 86400000;
+    const filedRows = repFiled
+      .filter(({ row }) => row.br_done_at && Date.parse(row.br_done_at) >= cutoffMs)
+      .map(({ row, info }) => {
+        const filedPt = shiftPointOf(new Date(row.br_done_at));
+        return { row, info, filedPt, shifts: info ? workShiftsBetween(info, filedPt) : null };
+      });
+    const nowPt = shiftPointOf(new Date());
+    const waitRows = repPending
+      .map(({ row, info }) => ({ row, info, shifts: info ? workShiftsBetween(info, nowPt) : null }))
+      .sort((a, b) => (b.shifts == null ? -1 : b.shifts) - (a.shifts == null ? -1 : a.shifts));
+    const vals = filedRows.map(x => x.shifts).filter(v => v != null).sort((a, b) => a - b);
+    const n = vals.length;
+    const avg = n ? vals.reduce((a, b) => a + b, 0) / n : null;
+    const median = n ? (n % 2 ? vals[(n - 1) / 2] : (vals[n / 2 - 1] + vals[n / 2]) / 2) : null;
+    const max = n ? vals[n - 1] : null;
+    const within1d = n ? Math.round(100 * vals.filter(v => v <= 3).length / n) : null;
+    return { filedRows, waitRows, n, avg, median, max, within1d };
+  }, [view, allRows, overrides, selectedLeader, reportDays]);
+
+  const elapsedCls = (sh) => sh == null ? "text-slate-400" : sh >= 9 ? "text-rose-700 font-bold" : sh >= 3 ? "text-amber-700 font-semibold" : "text-slate-700";
+  const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 3500); };
+
+  const copyReport = async () => {
+    if (!report) return;
+    const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const short = (iso) => parseLocalDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const FONT = "font-family:Calibri,Arial,sans-serif;";
+    const cell = `border:1px solid #cbd5e1;padding:4px 6px;vertical-align:top;font-size:10pt;color:#0f172a;${FONT}`;
+    const th = `border:1px solid #94a3b8;padding:4px 6px;background:#e2e8f0;font-size:10pt;font-weight:bold;text-align:left;color:#0f172a;${FONT}`;
+    const band = (c, t) => `<tr><td colspan="6" style="background:${c};color:#ffffff;font-weight:bold;font-size:11pt;padding:5px 8px;border:1px solid ${c};${FONT}">${esc(t)}</td></tr>`;
+    const pt = (info) => info ? `${short(info.dateISO)} ${shiftName(info.shiftId)}` : "—";
+    const wt = (sh) => sh == null ? "—" : sh === 0 ? "same shift" : `${sh * 8}h (${sh} shift${sh === 1 ? "" : "s"})`;
+    const summary = report.n
+      ? `Batch record turnaround - ${scopeLabel} - last ${reportDays} days: ${report.n} filed, avg ${(report.avg * 8).toFixed(1)}h (${report.avg.toFixed(1)} shifts), median ${report.median * 8}h, longest ${report.max * 8}h, ${report.within1d}% within 1 working day`
+      : `Batch record turnaround - ${scopeLabel} - last ${reportDays} days: nothing filed`;
+    let html = `<table style="border-collapse:collapse;width:100%;${FONT}">` + band("#1e3a5f", summary);
+    let text = summary + "\n\n";
+    html += band("#047857", `FILED - ${report.filedRows.length}`);
+    text += `FILED - ${report.filedRows.length}\nWO\tResource\tCompleted\tFiled\tBy\tWorking time\n`;
+    if (!report.filedRows.length) html += `<tr><td colspan="6" style="${cell}font-style:italic;color:#64748b;">Nothing filed this period</td></tr>`;
+    else {
+      html += `<tr><th style="${th}">WO</th><th style="${th}">Resource</th><th style="${th}">Completed</th><th style="${th}">Filed</th><th style="${th}">By</th><th style="${th}">Working time</th></tr>`;
+      report.filedRows.forEach(({ row, info, filedPt, shifts }, i) => {
+        const bg = i % 2 ? "#f8fafc" : "#ffffff";
+        html += `<tr><td style="${cell}background:${bg};">${esc(row.wo)}</td><td style="${cell}background:${bg};">${esc(row.resource)}</td><td style="${cell}background:${bg};">${esc(pt(info))}</td><td style="${cell}background:${bg};">${esc(pt(filedPt))}</td><td style="${cell}background:${bg};">${esc(row.br_done_by || "")}</td><td style="${cell}background:${bg};font-weight:bold;">${esc(wt(shifts))}</td></tr>`;
+        text += [row.wo, row.resource, pt(info), pt(filedPt), row.br_done_by || "", wt(shifts)].join("\t") + "\n";
+      });
+    }
+    text += `\nSTILL WAITING - ${report.waitRows.length}\nWO\tResource\tCompleted\tWaiting so far\n`;
+    html += band("#b45309", `STILL WAITING - ${report.waitRows.length}`);
+    if (!report.waitRows.length) html += `<tr><td colspan="6" style="${cell}font-style:italic;color:#64748b;">Nothing waiting</td></tr>`;
+    else {
+      html += `<tr><th style="${th}">WO</th><th style="${th}">Resource</th><th style="${th}">Completed</th><th style="${th}" colspan="3">Waiting so far</th></tr>`;
+      report.waitRows.forEach(({ row, info, shifts }, i) => {
+        const bg = i % 2 ? "#f8fafc" : "#ffffff";
+        html += `<tr><td style="${cell}background:${bg};">${esc(row.wo)}</td><td style="${cell}background:${bg};">${esc(row.resource)}</td><td style="${cell}background:${bg};">${esc(pt(info))}</td><td colspan="3" style="${cell}background:${bg};font-weight:bold;">${esc(wt(shifts))}</td></tr>`;
+        text += [row.wo, row.resource, pt(info), wt(shifts)].join("\t") + "\n";
+      });
+    }
+    html += "</table>";
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        })]);
+        flash("Copied - paste into PowerPoint or email");
+        return;
+      }
+    } catch (e) { console.warn("Clipboard write failed", e); }
+    flash("Browser blocked copy - try again after clicking in the window");
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-start justify-center p-4 pt-12" onClick={onClose}>
@@ -3417,6 +3527,12 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
           .br-tick svg{opacity:0}
           .br-tick:hover{border-color:#10b981;background:#ecfdf5}
           .br-tick:hover svg{opacity:1}
+          .br-kpis{display:flex;gap:8px;padding:12px 16px;flex-wrap:wrap}
+          .br-kpi{flex:1 1 130px;border:1px solid #e7e5e4;border-radius:6px;padding:8px 10px;background:#fafaf9}
+          .br-kpi-l{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:#64748b;font-weight:600}
+          .br-kpi-v{font-size:18px;font-weight:700;color:#0f172a}
+          .br-kpi-s{font-size:11px;color:#64748b}
+          .br-h{padding:7px 16px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#475569;background:#f5f5f4;border-top:1px solid #e7e5e4;border-bottom:1px solid #e7e5e4}
         `}</style>
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
           <div>
@@ -3438,6 +3554,10 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
             className={`px-3 py-1 rounded-md text-xs font-semibold border ${view === "filed" ? "bg-slate-700 text-white border-slate-800" : "bg-white text-slate-700 border-stone-300 hover:border-slate-500"}`}>
             Filed ({filed.length})
           </button>
+          <button onClick={() => setView("report")}
+            className={`px-3 py-1 rounded-md text-xs font-semibold border ${view === "report" ? "bg-slate-700 text-white border-slate-800" : "bg-white text-slate-700 border-stone-300 hover:border-slate-500"}`}>
+            Report
+          </button>
           {view === "pending" && (
             <label className="ml-auto text-xs text-slate-600 flex items-center gap-1.5">
               Completed in last
@@ -3449,6 +3569,24 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                 <option value={62}>62 days</option>
               </select>
             </label>
+          )}
+          {view === "report" && (
+            <div className="ml-auto flex items-center gap-2">
+              {msg && <span style={{ fontSize: 11, fontWeight: 600, color: "#047857" }}>{msg}</span>}
+              <label className="text-xs text-slate-600 flex items-center gap-1.5">
+                Filed in last
+                <select value={reportDays} onChange={e => setReportDays(Number(e.target.value))}
+                  className="border border-stone-300 rounded px-1.5 py-0.5 text-xs bg-white">
+                  <option value={7}>7 days</option>
+                  <option value={14}>14 days</option>
+                  <option value={30}>30 days</option>
+                  <option value={62}>62 days</option>
+                </select>
+              </label>
+              <button onClick={copyReport}
+                style={{ backgroundColor: "#1e3a5f", color: "white", border: "1px solid #1e3a5f", whiteSpace: "nowrap" }}
+                className="px-2.5 py-1 rounded-md text-xs font-semibold">📋 Copy table</button>
+            </div>
           )}
         </div>
 
@@ -3477,8 +3615,7 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                     return (
                       <tr key={rowKey(r)} className="hover:bg-stone-50">
                         <td className="px-4 py-2">
-                          <button onClick={() => markFiled(r)} title="Batch record filed - remove from list"
-                            className="br-tick">
+                          <button onClick={() => markFiled(r, info)} title="Batch record filed - remove from list" className="br-tick">
                             <Check className="w-4 h-4" />
                           </button>
                         </td>
@@ -3497,7 +3634,7 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                 </tbody>
               </table>
             )
-          ) : (
+          ) : view === "filed" ? (
             filed.length === 0 ? (
               <div className="br-empty text-center text-sm text-slate-500 italic">Nothing filed yet.</div>
             ) : (
@@ -3512,7 +3649,7 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {filed.map(r => (
+                  {filed.slice(0, 60).map(({ row: r }) => (
                     <tr key={rowKey(r)} className="hover:bg-stone-50">
                       <td className="px-4 py-2 font-mono font-bold text-slate-900 br-nw">{r.wo}</td>
                       <td className="px-2 py-2 text-slate-700 br-nw">{r.resource}</td>
@@ -3526,10 +3663,78 @@ function BatchRecordModal({ allRows, overrides, selectedLeader, updateRow, userI
                 </tbody>
               </table>
             )
+          ) : report && (
+            <div>
+              <div className="br-kpis">
+                <div className="br-kpi"><div className="br-kpi-l">Filed</div><div className="br-kpi-v">{report.n}</div><div className="br-kpi-s">last {reportDays} days</div></div>
+                <div className="br-kpi"><div className="br-kpi-l">Average</div><div className="br-kpi-v">{report.avg == null ? "—" : `${(report.avg * 8).toFixed(1)}h`}</div><div className="br-kpi-s">{report.avg == null ? "" : `${report.avg.toFixed(1)} shifts`}</div></div>
+                <div className="br-kpi"><div className="br-kpi-l">Median</div><div className="br-kpi-v">{report.median == null ? "—" : `${report.median * 8}h`}</div><div className="br-kpi-s">{report.median == null ? "" : `${report.median} shifts`}</div></div>
+                <div className="br-kpi"><div className="br-kpi-l">Longest</div><div className="br-kpi-v">{report.max == null ? "—" : `${report.max * 8}h`}</div><div className="br-kpi-s">{report.max == null ? "" : `${report.max} shifts`}</div></div>
+                <div className="br-kpi"><div className="br-kpi-l">Within 1 day</div><div className="br-kpi-v">{report.within1d == null ? "—" : `${report.within1d}%`}</div><div className="br-kpi-s">3 shifts or less</div></div>
+              </div>
+
+              <div className="br-h">Filed ({report.filedRows.length}) · completion to batch record filed</div>
+              {report.filedRows.length === 0 ? (
+                <div className="br-empty text-center text-sm text-slate-500 italic">Nothing filed in this period.</div>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2 text-left">WO</th>
+                      <th className="px-2 py-2 text-left">Resource</th>
+                      <th className="px-2 py-2 text-left">Completed</th>
+                      <th className="px-2 py-2 text-left">Filed</th>
+                      <th className="px-2 py-2 text-left">By</th>
+                      <th className="px-3 py-2 text-right">Working time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {report.filedRows.map(({ row: r, info, filedPt, shifts }) => (
+                      <tr key={rowKey(r)} className="hover:bg-stone-50">
+                        <td className="px-4 py-2 font-mono font-bold text-slate-900 br-nw">{r.wo}</td>
+                        <td className="px-2 py-2 text-slate-700 br-nw">{r.resource}</td>
+                        <td className="px-2 py-2 br-nw text-slate-800">{info ? `${fmtDate(info.dateISO)} · ${shiftName(info.shiftId)}` : "—"}</td>
+                        <td className="px-2 py-2 br-nw text-slate-800">{`${fmtDate(filedPt.dateISO)} · ${shiftName(filedPt.shiftId)}`}</td>
+                        <td className="px-2 py-2 text-slate-600">{r.br_done_by || "—"}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums br-nw ${elapsedCls(shifts)}`}>{fmtWorkTime(shifts)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              <div className="br-h">Still waiting ({report.waitRows.length}) · time since completion so far</div>
+              {report.waitRows.length === 0 ? (
+                <div className="br-empty text-center text-sm text-slate-500 italic">Nothing waiting.</div>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-white border-b border-stone-200 text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2 text-left">WO</th>
+                      <th className="px-2 py-2 text-left">Resource</th>
+                      <th className="px-2 py-2 text-left">Completed</th>
+                      <th className="px-3 py-2 text-right">Waiting so far</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {report.waitRows.map(({ row: r, info, shifts }) => (
+                      <tr key={rowKey(r)} className="hover:bg-stone-50">
+                        <td className="px-4 py-2 font-mono font-bold text-slate-900 br-nw">{r.wo}</td>
+                        <td className="px-2 py-2 text-slate-700 br-nw">{r.resource}</td>
+                        <td className="px-2 py-2 br-nw text-slate-800">{info ? `${fmtDate(info.dateISO)} · ${shiftName(info.shiftId)}` : "—"}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums br-nw ${elapsedCls(shifts)}`}>{fmtWorkTime(shifts)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
         </div>
         <div className="px-5 py-2 border-t border-stone-200 text-[10px] text-slate-500">
-          Completed = quantity reached (or Awaiting BR / BR Submitted). Date and shift come from the last shift entry that produced units.
+          {view === "report"
+            ? "Working time = shifts between completion and filing, 1 shift = 8h. No shifts on Sat/Sun (a weekend completion or filing counts as Monday Shift 1)."
+            : "Completed = quantity reached (or Awaiting BR / BR Submitted). Date and shift come from the last shift entry that produced units."}
         </div>
       </div>
     </div>
