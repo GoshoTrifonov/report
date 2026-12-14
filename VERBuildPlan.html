@@ -361,7 +361,7 @@ function App() {
         <input type="text" placeholder="Search part, description◆" value={search} onChange={e=>setSearch(e.target.value)}
           style={{flex:1,minWidth:180,background:'#e2e8f0',border:'1px solid #cbd5e1',borderRadius:7,padding:'7px 12px',fontSize:13,color:'#0f172a',outline:'none'}}/>
         <div style={{display:'flex',borderRadius:7,overflow:'hidden',border:'1px solid #cbd5e1',flexShrink:0}}>
-          {[['week','Week View'],['table','Multi-Week'],['avg','Avg / Resource'],['camera','By Camera'],['summary','Table']].map(([m,label]) => (
+          {[['week','Week View'],['table','Multi-Week'],['avg','Avg / Resource'],['camera','By Camera'],['usage','Camera Usage'],['summary','Table']].map(([m,label]) => (
             <button key={m} onClick={()=>setViewMode(m)}
               style={{padding:'7px 14px',fontSize:13,fontWeight:500,cursor:'pointer',border:'none',background:viewMode===m?'#2563eb':'#e2e8f0',color:viewMode===m?'#fff':'#64748b'}}>
               {label}
@@ -397,6 +397,8 @@ function App() {
           ? <AvgView rows={filtered} weeks={visibleWeeks} allResources={allResources.slice(1)} />
           : viewMode === 'camera'
           ? <CameraView rows={filtered} weeks={visibleWeeks} allWeeks={allWeeks} />
+          : viewMode === 'usage'
+          ? <CameraUsageView rows={filtered} allWeeks={allWeeks} defaultWeek={defaultWeek} actuals={actuals} actualsLoading={actualsLoading} />
           : viewMode === 'summary'
           ? <TableSummaryView rows={weekRows} week={currentWeek} actuals={actuals} actualsLoading={actualsLoading} allResources={allResources.slice(1)} />
           : <TableView rows={filtered} weeks={visibleWeeks} allWeeks={allWeeks} allResources={allResources.slice(1)} />}
@@ -992,6 +994,148 @@ function CameraView({ rows, weeks, allWeeks }) {
       {rows.some(r => !CAMERA_MAP[r.part_id]) && (
         <div style={{marginTop:12,fontSize:12,color:'#94a3b8'}}>
           ⚠️ Some parts in the current view have no camera type assigned and are excluded from this summary.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Camera usage per week: finished goods (actual completed) x 10 cameras per case, grouped by camera type.
+function CameraUsageView({ rows, allWeeks, defaultWeek, actuals, actualsLoading }) {
+  const [showUpcoming, setShowUpcoming] = useState(false);
+  const [expanded, setExpanded] = useState({});
+  const toggleExpand = (cam) => setExpanded(prev => ({ ...prev, [cam]: !prev[cam] }));
+
+  const PER_CASE = 10;
+  const pastWeeks = allWeeks.filter(w => w <= defaultWeek).slice(-6);
+  const upcomingWeeks = allWeeks.filter(w => w > defaultWeek).slice(0, 4);
+  const displayWeeks = showUpcoming ? [...pastWeeks, ...upcomingWeeks] : pastWeeks;
+
+  const actualOf = (partId, w) => ((actuals[partId] || {})[w] || 0);
+
+  const camData = useMemo(() => {
+    const map = {};
+    CAMERA_ORDER.forEach(c => { map[c] = { parts: [] }; });
+    rows.forEach(r => {
+      const cam = CAMERA_MAP[r.part_id];
+      if (!cam) return;
+      if (!map[cam]) map[cam] = { parts: [] };
+      map[cam].parts.push(r);
+    });
+    return CAMERA_ORDER.filter(c => map[c] && map[c].parts.length > 0).map(c => ({ camera: c, parts: map[c].parts }));
+  }, [rows]);
+
+  const unmapped = rows.filter(r => !CAMERA_MAP[r.part_id]);
+
+  if (camData.length === 0) return <div style={{textAlign:'center',color:'#94a3b8',paddingTop:60}}>No camera-mapped parts in current selection.</div>;
+
+  const sumAct = (parts, w) => parts.reduce((s, r) => s + actualOf(r.part_id, w), 0) * PER_CASE;
+  const sumPlan = (parts, w) => parts.reduce((s, r) => s + (r.weeks[w] || 0), 0) * PER_CASE;
+  const allParts = camData.flatMap(d => d.parts);
+
+  const cell = (act, plan, color, big) => {
+    const isFuture = false;
+    return (
+      <div style={{lineHeight:1.25}}>
+        {actualsLoading
+          ? <span style={{color:'#cbd5e1'}}>…</span>
+          : act > 0
+            ? <span style={{color,fontWeight:big?800:700,fontSize:big?15:13}}>{fmtQty(act)}</span>
+            : <span style={{color:'#cbd5e1'}}>&ndash;</span>}
+        {plan > 0 && <div style={{fontSize:10,color:'#94a3b8',marginTop:1}}>plan {fmtQty(plan)}</div>}
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14,flexWrap:'wrap',gap:8}}>
+        <div style={{color:'#64748b',fontSize:13}}>
+          <span style={{color:'#0f172a',fontWeight:700}}>Camera usage per week</span> ◆ finished goods built × {PER_CASE} cameras per case
+          {actualsLoading && <span style={{color:'#94a3b8',marginLeft:10}}>⏳ Loading actuals…</span>}
+        </div>
+        <button onClick={()=>setShowUpcoming(v=>!v)} style={{fontSize:12,color:'#2563eb',background:'transparent',border:'1px solid #cbd5e1',borderRadius:7,padding:'5px 12px',cursor:'pointer'}}>
+          {showUpcoming ? 'Hide upcoming weeks' : 'Show upcoming plan'}
+        </button>
+      </div>
+
+      <div style={{overflowX:'auto',borderRadius:10,border:'1px solid #e2e8f0'}}>
+        <table style={{minWidth:'100%',borderCollapse:'collapse',fontSize:13}}>
+          <thead>
+            <tr style={{background:'#f1f5f9',fontSize:11,textTransform:'uppercase',letterSpacing:'0.05em',color:'#64748b'}}>
+              <th style={{position:'sticky',left:0,zIndex:10,background:'#f1f5f9',padding:'10px 16px',textAlign:'left',borderBottom:'1px solid #e2e8f0',borderRight:'1px solid #e2e8f0',minWidth:200,whiteSpace:'nowrap'}}>Camera Type / SKU</th>
+              {displayWeeks.map(w => (
+                <th key={w} style={{padding:'10px 10px',textAlign:'center',borderBottom:'1px solid #e2e8f0',minWidth:84,whiteSpace:'nowrap',
+                  background: w===defaultWeek ? '#dbeafe' : (w>defaultWeek ? '#f8fafc' : '#f1f5f9'),
+                  color: w===defaultWeek ? '#1e40af' : '#64748b'}}>
+                  {fmtWeek(w)}{w===defaultWeek && <div style={{fontSize:9,fontWeight:700}}>THIS WEEK</div>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {camData.map(({ camera, parts }) => {
+              const color = CAMERA_COLORS[camera] || '#64748b';
+              const isExp = !!expanded[camera];
+              return (
+                <React.Fragment key={camera}>
+                  <tr style={{borderBottom: isExp ? 'none' : '1px solid #e2e8f0', cursor:'pointer', background: isExp ? color+'08' : '#fff'}} onClick={()=>toggleExpand(camera)}>
+                    <td style={{position:'sticky',left:0,zIndex:5,background: isExp ? color+'08' : '#ffffff',padding:'11px 16px',borderRight:'1px solid #e2e8f0'}}>
+                      <div style={{display:'flex',alignItems:'center',gap:8}}>
+                        <div style={{width:4,height:22,borderRadius:2,background:color,flexShrink:0}}/>
+                        <div style={{flex:1}}>
+                          <div style={{color,fontWeight:700,fontSize:13}}>{camera}</div>
+                          <div style={{color:'#94a3b8',fontSize:11,marginTop:1}}>{parts.length} SKU{parts.length!==1?'s':''}</div>
+                        </div>
+                        <span style={{color:'#94a3b8',fontSize:11}}>{isExp ? '▲' : '▼'}</span>
+                      </div>
+                    </td>
+                    {displayWeeks.map(w => (
+                      <td key={w} style={{padding:'9px 10px',textAlign:'center',whiteSpace:'nowrap',background: w===defaultWeek ? '#eff6ff' : undefined}}>
+                        {cell(sumAct(parts, w), sumPlan(parts, w), color, true)}
+                      </td>
+                    ))}
+                  </tr>
+                  {isExp && parts.map(r => (
+                    <tr key={r.part_id} style={{borderBottom:'1px solid #f1f5f9',background:color+'05'}}>
+                      <td style={{position:'sticky',left:0,zIndex:5,background:color+'05',padding:'7px 16px 7px 32px',borderRight:'1px solid #e2e8f0'}}>
+                        <div style={{fontSize:12,color:'#334155',fontWeight:500}}>{r.description || r.part_id}</div>
+                        <div style={{fontSize:10,color:'#94a3b8',marginTop:1,fontFamily:'monospace'}}>{r.part_id}</div>
+                      </td>
+                      {displayWeeks.map(w => (
+                        <td key={w} style={{padding:'6px 10px',textAlign:'center',whiteSpace:'nowrap',background: w===defaultWeek ? '#f5f9ff' : undefined}}>
+                          {cell(actualOf(r.part_id, w) * PER_CASE, (r.weeks[w] || 0) * PER_CASE, '#475569', false)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </React.Fragment>
+              );
+            })}
+            <tr style={{background:'#1e293b',borderTop:'2px solid #334155'}}>
+              <td style={{position:'sticky',left:0,zIndex:5,background:'#1e293b',padding:'12px 16px',borderRight:'1px solid #334155'}}>
+                <div style={{color:'#f8fafc',fontWeight:700,fontSize:13,textTransform:'uppercase',letterSpacing:'0.05em'}}>Total cameras</div>
+              </td>
+              {displayWeeks.map(w => {
+                const a = sumAct(allParts, w), p = sumPlan(allParts, w);
+                return (
+                  <td key={w} style={{padding:'10px',textAlign:'center',whiteSpace:'nowrap'}}>
+                    <div style={{color:'#f8fafc',fontWeight:800,fontSize:15}}>{actualsLoading ? '…' : (a > 0 ? fmtQty(a) : '–')}</div>
+                    {p > 0 && <div style={{fontSize:10,color:'#94a3b8'}}>plan {fmtQty(p)}</div>}
+                  </td>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style={{marginTop:10,fontSize:12,color:'#94a3b8'}}>
+        Big number = cameras used (actual finished goods × {PER_CASE}). Gray "plan" = build plan × {PER_CASE}. Click a camera type to see which SKUs use it.
+      </div>
+      {unmapped.length > 0 && (
+        <div style={{marginTop:8,fontSize:12,color:'#b45309'}}>
+          ⚠️ {unmapped.length} SKU{unmapped.length!==1?'s':''} in the current view have no camera type assigned and are excluded: {unmapped.slice(0,6).map(r=>r.part_id).join(', ')}{unmapped.length>6?' …':''}
         </div>
       )}
     </div>
