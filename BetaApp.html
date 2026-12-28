@@ -2599,8 +2599,11 @@ function renderModalCandidates() {
     qualifiedFilter = o => o.training['Floaters'];
   }
 
+  const _loaToday = todayISO();
   const qualified = OPERATORS.filter(o =>
     !state.absent.has(o.name) &&
+    // Hide operators currently on LOA (unless already sitting in this slot, e.g. a reopened saved shift)
+    (o.name === currentName || !(o.loa && o.loa.returnDate && o.loa.returnDate >= _loaToday)) &&
     qualifiedFilter(o) &&
     // Exclude relatives when doing a line slot assignment
     !(modalCtx.type === 'slot' && isRelativeConflict(o.name, modalCtx.lineId) && o.name !== currentName)
