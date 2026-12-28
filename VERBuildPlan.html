@@ -112,7 +112,10 @@ function parseXlsm(file) {
           const row = rows[r];
           const resourceLabel = row[2];
           const partId = row[3], desc = row[4], rowType = row[8];
-          if (resourceLabel && String(resourceLabel).trim()) currentResource = String(resourceLabel).trim();
+          // Summary rows such as "QC High Volume TOTAL PLAN • MAX =3,000" carry a label in the Resource column
+          // but are NOT a line - never let them become the resource of the SKUs that follow.
+          const labelText = resourceLabel ? String(resourceLabel).trim() : '';
+          if (labelText && !/TOTAL\s*PLAN/i.test(labelText)) currentResource = labelText;
           if (rowType === 'Build Plan' && row[0] && partId) {
             const weeks = {};
             for (const { idx, label } of weekCols) {
@@ -189,6 +192,7 @@ function App() {
     }).catch(err => { console.error('[VERBuildPlan] Firestore error:', err); setActualsLoading(false); });
   }, []);
   const [uploadError, setUploadError] = useState('');
+  const [uploadNotice, setUploadNotice] = useState('');
   const [search, setSearch] = useState('');
   const [selectedWeek, setSelectedWeek] = useState('');
   const [selectedResources, setSelectedResources] = useState(new Set());
@@ -245,13 +249,20 @@ function App() {
       const snap = await PLAN_REF.get();
       const existingRows = (snap.exists && snap.data().rows) ? snap.data().rows : [];
 
-      // Build lookup of existing rows by resource+part_id
+      // Key everything by part_id ONLY (a SKU is built on one line). If a SKU is moved to another line in the
+      // spreadsheet, its history follows it to the new line instead of leaving a stale copy under the old one.
       const existingMap = {};
-      existingRows.forEach(r => { existingMap[r.resource + '||' + r.part_id] = r; });
-
-      // Build lookup of new rows by resource+part_id
+      existingRows.forEach(r => {
+        const prev = existingMap[r.part_id];
+        existingMap[r.part_id] = prev ? { ...r, weeks: { ...(prev.weeks || {}), ...(r.weeks || {}) } } : r;
+      });
       const newMap = {};
-      parsed.forEach(r => { newMap[r.resource + '||' + r.part_id] = r; });
+      parsed.forEach(r => { newMap[r.part_id] = r; });
+
+      // Tell the user which SKUs changed line, so a wrong assignment is spotted right away
+      const moved = parsed.filter(r => existingMap[r.part_id] && existingMap[r.part_id].resource !== r.resource)
+        .map(r => `${r.part_id}: ${existingMap[r.part_id].resource} → ${r.resource}`);
+      setUploadNotice(moved.length ? 'SKUs that changed line in this upload: ' + moved.join(' | ') : '');
 
       // Collect all keys from both existing and new
       const allKeys = new Set([...Object.keys(existingMap), ...Object.keys(newMap)]);
@@ -321,6 +332,7 @@ function App() {
       </div>
 
       {uploadError && <div style={{background:'#fee2e2',borderBottom:'1px solid #fca5a5',color:'#991b1b',padding:'8px 20px',fontSize:13}}>⚠️ {uploadError}</div>}
+      {uploadNotice && <div style={{background:'#fef3c7',borderBottom:'1px solid #fcd34d',color:'#92400e',padding:'8px 20px',fontSize:12}}>ℹ️ {uploadNotice}</div>}
 
       {/* Resource filter bar */}
       <div style={{background:'#f1f5f9',borderBottom:'1px solid #e2e8f0',padding:'8px 20px',overflowX:'auto'}}>
