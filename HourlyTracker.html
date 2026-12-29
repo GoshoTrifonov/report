@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMI Hourly Tracker</title>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a}
+header{background:#0f172a;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header a{color:#94a3b8;text-decoration:none;font-size:13px}
+header h1{font-size:17px;flex:1}
+button{font:inherit;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:8px 14px}
+button.on{background:#2563eb;border-color:#2563eb;color:#fff}
+input,select{font:inherit;font-size:16px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;background:#fff;width:100%}
+main{max-width:860px;margin:0 auto;padding:16px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+label{font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b;display:block;margin-bottom:4px}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:92px 90px 1fr 70px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9}
+.row.head{font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b}
+.time{font-weight:600;font-size:14px}
+.run{font-size:13px;color:#64748b;text-align:right}
+.good{background:#f0fdf4}.bad{background:#fef2f2}
+.total{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-weight:700;padding-top:10px}
+.err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:10px;margin-bottom:12px}
+.muted{color:#64748b;font-size:13px}
+.line-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.entry{font-size:13px;padding:4px 0;border-top:1px solid #f1f5f9;display:grid;grid-template-columns:92px 60px 1fr;gap:8px}
+.login{max-width:320px;margin:80px auto;display:grid;gap:10px}
+@media(max-width:520px){.row{grid-template-columns:76px 80px 1fr}.row .run{display:none}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+firebase.initializeApp({
+  apiKey: "AIzaSyB3UgrV8_kxQDJvyMbwZ_QXVLjsgt0yilQ",
+  authDomain: "smi-production-report.firebaseapp.com",
+  projectId: "smi-production-report",
+  storageBucket: "smi-production-report.firebasestorage.app",
+  messagingSenderId: "934983410817",
+  appId: "1:934983410817:web:77a10c77b6ee36c9ded980"
+});
+const db = firebase.firestore();
+const COL = db.collection("hourly_tracker");
+
+// Same convention as Build Tracker: Shift 1 belongs to the day it ends.
+const HOURS = { 1:[23,0,1,2,3,4,5,6], 2:[7,8,9,10,11,12,13,14], 3:[15,16,17,18,19,20,21,22] };
+const h12 = h => (h % 12) || 12;
+const ap = h => (h % 24) < 12 ? "am" : "pm";
+const hourLabel = h => h12(h) + "-" + h12((h+1)%24) + " " + ap((h+1)%24);
+const iso = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+function nowShift() {
+  const d = new Date(), h = d.getHours();
+  if (h >= 23) d.setDate(d.getDate()+1);
+  return { date: iso(d), shift: (h >= 7 && h < 15) ? 2 : (h >= 15 && h < 23) ? 3 : 1 };
+}
+const docId = (date, line) => date + "__" + line.replace(/\//g, "-");
+const num = v => (v === "" || v === undefined || v === null) ? null : Number(v);
+
+function summarize(doc, shift) {
+  const target = num(doc && doc.target);
+  let total = 0, filled = 0;
+  const list = [];
+  HOURS[shift].forEach(h => {
+    const e = doc && doc.entries && doc.entries["h"+h];
+    if (!e) return;
+    const q = num(e.qty);
+    if (q !== null) { total += q; filled++; }
+    if (q !== null || e.comment) list.push({ h, qty: q, comment: e.comment || "" });
+  });
+  return { target, total, filled, list, expected: target !== null ? target * filled : null };
+}
+const tone = (qty, target) => (qty === null || target === null) ? "" : qty >= target ? "good" : "bad";
+
+function useLines() {
+  const [lines, setLines] = useState([]);
+  useEffect(() => db.collection("buildtracker").doc("build_plan").onSnapshot(s => {
+    try {
+      const data = JSON.parse(s.data().data);
+      setLines([...new Set(data.rows.map(r => r.resource).filter(Boolean))]
+        .sort((a,b) => a.localeCompare(b, undefined, {numeric:true})));
+    } catch (e) { setLines([]); }
+  }, () => {}), []);
+  return lines;
+}
+
+function Entry({ date, shift, line, onError }) {
+  const [doc, setDoc] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const [saved, setSaved] = useState("");
+  const id = docId(date, line);
+  useEffect(() => {
+    setDoc(null); setDrafts({}); setSaved("");
+    return COL.doc(id).onSnapshot(s => setDoc(s.exists ? s.data() : {}), e => onError(e.message));
+  }, [id]);
+  if (doc === null) return <div className="card muted">Loading...</div>;
+
+  const server = (h, f) => { const e = doc.entries && doc.entries["h"+h]; return e && e[f] !== undefined && e[f] !== null ? e[f] : ""; };
+  const value = (key, fallback) => drafts[key] !== undefined ? drafts[key] : fallback;
+  const type = (key, v) => setDrafts(d => ({ ...d, [key]: v }));
+  const save = (key, patch) => {
+    const typed = drafts[key];
+    if (typed === undefined) return;
+    setSaved("Saving...");
+    COL.doc(id).set({ date, line, updatedAt: new Date().toISOString(), ...patch(typed) }, { merge: true })
+      .then(() => {
+        setDrafts(d => { if (d[key] !== typed) return d; const n = { ...d }; delete n[key]; return n; });
+        setSaved("Saved " + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}));
+        onError("");
+      })
+      .catch(e => { setSaved("NOT saved"); onError(e.message); });
+  };
+  const clean = v => v === "" ? null : Math.max(0, Number(v));
+  const s = summarize(doc, shift);
+  let running = 0;
+
+  return (
+    <div className="card">
+      <div style={{maxWidth:220, marginBottom:10}}>
+        <label>Target per hour (optional)</label>
+        <input type="number" min="0" inputMode="numeric" value={value("target", doc.target ?? "")}
+          onChange={e => type("target", e.target.value)}
+          onBlur={() => save("target", v => ({ target: clean(v) }))} />
+      </div>
+      <div className="row head"><div>Time</div><div>Qty</div><div>Comments</div><div className="run">Total</div></div>
+      {HOURS[shift].map(h => {
+        const q = num(server(h, "qty"));
+        if (q !== null) running += q;
+        return (
+          <div key={id + h} className={"row " + tone(q, s.target)}>
+            <div className="time">{hourLabel(h)}</div>
+            {["qty","comment"].map(f => {
+              const key = f + h;
+              return <input key={f} type={f === "qty" ? "number" : "text"} min="0"
+                inputMode={f === "qty" ? "numeric" : "text"} aria-label={f + " " + hourLabel(h)}
+                value={value(key, server(h, f))}
+                onChange={e => type(key, e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+                onBlur={() => save(key, v => ({ entries: { ["h"+h]: { [f]: f === "qty" ? clean(v) : v.trim() } } }))} />;
+            })}
+            <div className="run">{q !== null ? running : ""}</div>
+          </div>
+        );
+      })}
+      <div className="total">
+        <span>Total: {s.total}{s.expected !== null && " / " + s.expected + " (" + (s.total - s.expected >= 0 ? "+" : "") + (s.total - s.expected) + ")"}</span>
+        <span className="muted">{saved}</span>
+      </div>
+    </div>
+  );
+}
+
+function Monitor({ date, shift, onError, onOpen }) {
+  const [docs, setDocs] = useState(null);
+  useEffect(() => {
+    setDocs(null);
+    return COL.where("date", "==", date).onSnapshot(
+      s => { setDocs(s.docs.map(d => d.data())); onError(""); },
+      e => { setDocs([]); onError(e.message); });
+  }, [date]);
+  if (docs === null) return <div className="card muted">Loading...</div>;
+  const rows = docs.map(d => ({ line: d.line, ...summarize(d, shift) })).filter(r => r.list.length)
+    .sort((a,b) => a.line.localeCompare(b.line, undefined, {numeric:true}));
+  if (!rows.length) return <div className="card muted">Nothing entered for this shift yet.</div>;
+  return rows.map(r => (
+    <div key={r.line} className={"card " + (r.expected !== null && r.filled ? (r.total >= r.expected ? "good" : "bad") : "")}>
+      <div className="line-head">
+        <strong>{r.line}</strong>
+        <span><strong>{r.total}</strong>{r.expected !== null && " / " + r.expected} · {r.filled} of 8 hours</span>
+        <button onClick={() => onOpen(r.line)}>Open</button>
+      </div>
+      {r.list.map(e => (
+        <div key={e.h} className="entry">
+          <span>{hourLabel(e.h)}</span>
+          <strong style={{color: tone(e.qty, r.target) === "bad" ? "#dc2626" : "#0f172a"}}>{e.qty ?? "-"}</strong>
+          <span>{e.comment}</span>
+        </div>
+      ))}
+    </div>
+  ));
+}
+
+function App() {
+  const [authed, setAuthed] = useState(() => sessionStorage.getItem("bt_authed") === "1");
+  const [pw, setPw] = useState("");
+  const [tab, setTab] = useState("entry");
+  const [date, setDate] = useState(() => nowShift().date);
+  const [shift, setShift] = useState(() => nowShift().shift);
+  const [line, setLine] = useState("");
+  const [lineText, setLineText] = useState("");
+  const [error, setError] = useState("");
+  const lines = useLines();
+
+  if (!authed) return (
+    <form className="login" onSubmit={e => { e.preventDefault(); if (pw === "smi1234") { sessionStorage.setItem("bt_authed","1"); setAuthed(true); } else { alert("Incorrect password."); } }}>
+      <strong>Hourly Tracker</strong>
+      <input type="password" placeholder="Password" value={pw} onChange={e => setPw(e.target.value)} autoFocus />
+      <button className="on">Sign In</button>
+    </form>
+  );
+
+  const pick = v => { setLineText(v); setLine(v.trim()); };
+
+  return (
+    <div>
+      <header>
+        <a href="hub.html">← Production Hub</a>
+        <h1>Hourly Tracker</h1>
+        <button className={tab === "entry" ? "on" : ""} onClick={() => setTab("entry")}>Enter</button>
+        <button className={tab === "monitor" ? "on" : ""} onClick={() => setTab("monitor")}>Monitor</button>
+      </header>
+      <main>
+        <div className="filters">
+          <div><label>Date</label><input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} /></div>
+          <div><label>Shift</label>
+            <select value={shift} onChange={e => setShift(Number(e.target.value))}>
+              <option value={1}>Shift 1 (11pm-7am)</option>
+              <option value={2}>Shift 2 (7am-3pm)</option>
+              <option value={3}>Shift 3 (3pm-11pm)</option>
+            </select>
+          </div>
+          {tab === "entry" && <div><label>Line</label>
+            <input list="lines" placeholder="Pick or type a line" value={lineText}
+              onChange={e => { setLineText(e.target.value); if (lines.includes(e.target.value)) setLine(e.target.value); }}
+              onBlur={() => pick(lineText)}
+              onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }} />
+            <datalist id="lines">{lines.map(l => <option key={l} value={l} />)}</datalist>
+          </div>}
+        </div>
+        {error && <div className="err">Database error: {error}</div>}
+        {tab === "monitor"
+          ? <Monitor date={date} shift={shift} onError={setError} onOpen={l => { pick(l); setTab("entry"); }} />
+          : line
+            ? <Entry key={docId(date, line)} date={date} shift={shift} line={line} onError={setError} />
+            : <div className="card muted">Choose a line to start filling in.</div>}
+      </main>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
