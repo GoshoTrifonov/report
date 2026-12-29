@@ -32,6 +32,13 @@ label{font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b;disp
 .muted{color:#64748b;font-size:13px}
 .line-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .entry{font-size:13px;padding:4px 0;border-top:1px solid #f1f5f9;display:grid;grid-template-columns:92px 60px 1fr;gap:8px}
+.quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.quick label{margin:0 4px 0 0}
+.quick button{font-size:14px;text-align:left}
+.quick small{display:block;font-size:11px;color:#64748b}
+.quick button.good{background:#f0fdf4;border-color:#86efac}
+.quick button.bad{background:#fef2f2;border-color:#fca5a5}
+.quick button.sel{border:2px solid #2563eb}
 .login{max-width:320px;margin:80px auto;display:grid;gap:10px}
 @media(max-width:520px){.row{grid-template-columns:76px 80px 1fr}.row .run{display:none}}
 </style>
@@ -188,6 +195,37 @@ function Monitor({ date, shift, onError, onOpen }) {
   ));
 }
 
+// Lines with entries on the selected date or the 2 days before it.
+function QuickLines({ date, shift, line, onOpen, onError }) {
+  const [docs, setDocs] = useState([]);
+  useEffect(() => {
+    const d = new Date(date + "T12:00:00");
+    d.setDate(d.getDate() - 2);
+    setDocs([]);
+    return COL.where("date", ">=", iso(d)).where("date", "<=", date).onSnapshot(
+      s => setDocs(s.docs.map(x => x.data())), e => onError(e.message));
+  }, [date]);
+  const hasData = d => [1,2,3].some(n => summarize(d, n).list.length);
+  const names = [...new Set(docs.filter(hasData).map(d => d.line))]
+    .sort((a,b) => a.localeCompare(b, undefined, {numeric:true}));
+  if (!names.length) return null;
+  return (
+    <div className="quick">
+      <label>Monitor lines</label>
+      {names.map(name => {
+        const s = summarize(docs.find(d => d.line === name && d.date === date), shift);
+        const state = s.expected !== null && s.filled ? (s.total >= s.expected ? "good" : "bad") : "";
+        return (
+          <button key={name} className={state + (name === line ? " sel" : "")} onClick={() => onOpen(name)}>
+            <strong>{name}</strong>
+            <small>{s.filled ? s.total + (s.expected !== null ? " / " + s.expected : "") : "no qty this shift"}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function App() {
   const [authed, setAuthed] = useState(() => sessionStorage.getItem("bt_authed") === "1");
   const [pw, setPw] = useState("");
@@ -235,6 +273,7 @@ function App() {
             <datalist id="lines">{lines.map(l => <option key={l} value={l} />)}</datalist>
           </div>}
         </div>
+        {tab === "entry" && <QuickLines date={date} shift={shift} line={line} onOpen={pick} onError={setError} />}
         {error && <div className="err">Database error: {error}</div>}
         {tab === "monitor"
           ? <Monitor date={date} shift={shift} onError={setError} onOpen={l => { pick(l); setTab("entry"); }} />
